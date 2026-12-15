@@ -59,24 +59,24 @@ export function drawScene(o: SceneOptions): void {
 
   ctx.clearRect(0, 0, w, h);
 
-  // 배경: 위에서 내려오는 은은한 조명.
-  ctx.fillStyle = light ? '#e4ecf2' : '#07080b';
+  // 배경: 위에서 내려오는 할로겐/자연광 조명.
+  ctx.fillStyle = light ? '#ede9e0' : '#08090c';
   ctx.fillRect(0, 0, w, h);
   const glow = ctx.createRadialGradient(w / 2, h * 0.16, 0, w / 2, h * 0.16, h * 0.72);
   if (light) {
-    glow.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
-    glow.addColorStop(0.55, 'rgba(220, 232, 242, 0.28)');
-    glow.addColorStop(1, 'rgba(228, 236, 242, 0)');
+    glow.addColorStop(0, 'rgba(255, 253, 248, 0.78)');
+    glow.addColorStop(0.55, 'rgba(232, 224, 208, 0.34)');
+    glow.addColorStop(1, 'rgba(237, 233, 224, 0)');
   } else {
-    glow.addColorStop(0, 'rgba(74, 108, 148, 0.22)');
-    glow.addColorStop(0.55, 'rgba(30, 42, 58, 0.10)');
-    glow.addColorStop(1, 'rgba(7, 8, 11, 0)');
+    glow.addColorStop(0, 'rgba(240, 179, 84, 0.10)');
+    glow.addColorStop(0.55, 'rgba(42, 62, 78, 0.12)');
+    glow.addColorStop(1, 'rgba(8, 9, 12, 0)');
   }
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
   if (flash > 0.001) {
-    ctx.fillStyle = light ? `rgba(200, 50, 56, ${0.14 * flash})` : `rgba(255, 72, 72, ${0.16 * flash})`;
+    ctx.fillStyle = light ? `rgba(198, 47, 53, ${0.14 * flash})` : `rgba(255, 107, 107, ${0.16 * flash})`;
     ctx.fillRect(0, 0, w, h);
   }
 
@@ -326,7 +326,7 @@ export function drawGauge(
 ): void {
   const light = theme === 'light';
   ctx.save();
-  ctx.strokeStyle = light ? '#5f7486' : '#6a8093';
+  ctx.strokeStyle = light ? '#6d6b64' : '#767b87';
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -337,7 +337,7 @@ export function drawGauge(
   const px = mag > 1e-6 ? (tilt.x / mag) * clamped : 0;
   const py = mag > 1e-6 ? (tilt.y / mag) * clamped : 0;
 
-  ctx.strokeStyle = light ? 'rgba(95, 116, 134, 0.45)' : 'rgba(143, 158, 176, 0.45)';
+  ctx.strokeStyle = light ? 'rgba(80, 84, 93, 0.40)' : 'rgba(184, 179, 169, 0.35)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x - r, y);
@@ -350,10 +350,10 @@ export function drawGauge(
   const dotY = y + py * r;
   const danger = clamped > 0.7;
   const dotColor = danger
-    ? (light ? '#c83238' : '#ff6b6b')
+    ? (light ? '#c62f35' : '#ff6b6b')
     : clamped > 0.4
-      ? (light ? '#b46900' : '#ffd166')
-      : (light ? '#006b96' : '#6fd8ff');
+      ? (light ? '#a65a00' : '#f0b354')
+      : (light ? '#00678c' : '#63d2f3');
 
   ctx.fillStyle = dotColor;
   ctx.beginPath();
@@ -389,14 +389,14 @@ export function drawLevelDial(
   ctx.clearRect(0, 0, size, size);
 
   ctx.save();
-  ctx.strokeStyle = light ? '#6c8091' : '#6d8194';
+  ctx.strokeStyle = light ? '#6d6b64' : '#767b87';
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
 
   // 중심 십자.
-  ctx.strokeStyle = light ? 'rgba(95, 116, 134, 0.38)' : 'rgba(143, 158, 176, 0.32)';
+  ctx.strokeStyle = light ? 'rgba(80, 84, 93, 0.36)' : 'rgba(184, 179, 169, 0.30)';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cx - r, cy);
@@ -407,8 +407,8 @@ export function drawLevelDial(
 
   // 안정도 링.
   ctx.strokeStyle = stable > 0.8
-    ? (light ? '#006b96' : '#6fd8ff')
-    : (light ? '#b46900' : '#ffd166');
+    ? (light ? '#00678c' : '#63d2f3')
+    : (light ? '#a65a00' : '#f0b354');
   ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * stable);

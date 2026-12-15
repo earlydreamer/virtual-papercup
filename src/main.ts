@@ -12,6 +12,7 @@ import { settingsModalFor } from './settings-modal.ts';
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, resetPresentation, resolveTheme } from './preferences.ts';
 import type { FrameLimit, Preferences, Quality, RenderMode, ResolvedTheme, ThemeMode } from './preferences.ts';
 import { RenderBudget } from './render-budget.ts';
+import { createSegmentedControl } from './segmented-control.ts';
 import { initUiFeedback, pulseElement } from './ui-feedback.ts';
 
 let preferences: Preferences;
@@ -25,10 +26,12 @@ const canvas = must<HTMLCanvasElement>('#scene');
 const ctx = context2d(canvas);
 const canvas3d = must<HTMLCanvasElement>('#scene3d');
 const appEl = must<HTMLElement>('#app');
-const themeMode = must<HTMLSelectElement>('#themeMode');
+const themeMode = createSegmentedControl(must<HTMLElement>('#themeMode'));
 const themeHint = must<HTMLElement>('#themeHint');
-const renderMode = must<HTMLSelectElement>('#renderMode');
+const renderMode = createSegmentedControl(must<HTMLElement>('#renderMode'));
 const renderStatus = must<HTMLElement>('#renderStatus');
+const qualityControl = createSegmentedControl(must<HTMLElement>('#quality'));
+const frameLimitControl = createSegmentedControl(must<HTMLElement>('#frameLimit'));
 const cameraOptions = must<HTMLElement>('#cameraOptions');
 const qualityOptions = must<HTMLElement>('#qualityOptions');
 const settingsDialog = must<HTMLDialogElement>('#settingsDialog');
@@ -211,8 +214,8 @@ canvas3d.addEventListener('webglcontextlost', (event) => {
   platform.recordDiagnostic('graphics.context');
   fallbackTo2d('3D 그래픽 연결이 끊겨 2D로 전환했습니다. 다시 3D를 선택할 수 있습니다.');
 });
-renderMode.addEventListener('change', () => {
-  preferences.renderMode = renderMode.value as RenderMode;
+renderMode.onChange((value) => {
+  preferences.renderMode = value as RenderMode;
   void selectRenderMode();
 });
 must<HTMLButtonElement>('#btnResetView').addEventListener('click', (e) => {
@@ -232,7 +235,7 @@ function applyTheme(): void {
   document.documentElement.dataset.theme = resolvedTheme;
   document.documentElement.style.colorScheme = resolvedTheme;
   const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.content = resolvedTheme === 'light' ? '#eaf0f5' : '#07080b';
+  if (metaTheme) metaTheme.content = resolvedTheme === 'light' ? '#f4f1ea' : '#08090c';
   themeHint.textContent = preferences.theme === 'dark'
     ? '어두운 화면을 기본으로 사용합니다.'
     : preferences.theme === 'light'
@@ -255,8 +258,8 @@ function applyRenderPreferences(): void {
 function syncPreferences(): void {
   themeMode.value = preferences.theme;
   renderMode.value = preferences.renderMode;
-  must<HTMLSelectElement>('#quality').value = preferences.quality;
-  must<HTMLSelectElement>('#frameLimit').value = String(preferences.frameLimit);
+  qualityControl.value = preferences.quality;
+  frameLimitControl.value = String(preferences.frameLimit);
   must<HTMLInputElement>('#cameraLock').checked = preferences.cameraLocked;
   must<HTMLInputElement>('#showGauge').checked = preferences.showGauge;
   must<HTMLInputElement>('#showFps').checked = preferences.showFps;
@@ -291,6 +294,7 @@ function openSettings(invoker: HTMLElement, section: SettingsSection = 'general'
   must<HTMLElement>('#settingsPauseHint').textContent = mode === 'running'
     ? '측정을 잠시 멈췄습니다. 설정을 닫으면 이어집니다.' : '화면과 알림은 바로 적용됩니다.';
   must<HTMLButtonElement>('#btnDoneSettings').textContent = mode === 'running' ? '닫고 계속하기' : '닫기';
+  must<HTMLElement>('#applyFillRow').hidden = mode !== 'running';
   must<HTMLButtonElement>('#btnApplyFill').hidden = mode !== 'running';
   applyFillStatus.textContent = '';
   if (mode === 'running') setState('설정 중 · 일시 정지');
@@ -340,8 +344,8 @@ settingsDialog.addEventListener('click', e => {
   backdropPressed = false;
 });
 
-themeMode.addEventListener('change', () => {
-  preferences.theme = themeMode.value as ThemeMode;
+themeMode.onChange((value) => {
+  preferences.theme = value as ThemeMode;
   applyTheme();
   persistPreferences();
 });
@@ -355,13 +359,13 @@ if (systemLightQuery) {
     systemLightQuery.addListener(onSystemThemeChange);
   }
 }
-must<HTMLSelectElement>('#quality').addEventListener('change', e => {
-  preferences.quality = (e.currentTarget as HTMLSelectElement).value as Quality;
+qualityControl.onChange((value) => {
+  preferences.quality = value as Quality;
   applyRenderPreferences();
   persistPreferences();
 });
-must<HTMLSelectElement>('#frameLimit').addEventListener('change', e => {
-  const value = Number((e.currentTarget as HTMLSelectElement).value);
+frameLimitControl.onChange((raw) => {
+  const value = Number(raw);
   preferences.frameLimit = (value === 30 || value === 60 || value === 0 ? value : 60) as FrameLimit;
   renderBudget.invalidate();
   persistPreferences();
@@ -576,6 +580,17 @@ function beginRunning(cal: Calibration): void {
   if (preferences.sound) { initAudio(); playStart(); }
 }
 
+function updateResultBadge(spills: number): void {
+  const badge = must<HTMLElement>('#resultBadge');
+  const spillCell = must<HTMLElement>('#resultSpillCell');
+  const clean = spills === 0;
+  badge.textContent = clean ? '완벽한 주행' : `넘침 ${spills}회`;
+  badge.classList.toggle('is-clean', clean);
+  badge.classList.toggle('is-spilled', !clean);
+  spillCell.classList.toggle('is-clean', clean);
+  spillCell.classList.toggle('is-spilled', !clean);
+}
+
 function stopRunning(reason: string = '종료'): void {
   if (mode !== 'running') return;
   if (!platform.tracksSensorStall) runElapsed = performance.now() - runStart;
@@ -588,6 +603,7 @@ function stopRunning(reason: string = '종료'): void {
   must<HTMLElement>('#resMaxTilt').textContent = `${maxTiltDeg.toFixed(1)}°`;
   const cups = cup.spilledVolume.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
   must<HTMLElement>('#resSpilled').textContent = `${cups}컵`;
+  updateResultBadge(cup.spills);
   showCard('result', must<HTMLElement>('#resultTitle'));
   announce(`측정을 종료했습니다. 넘침 ${cup.spills}회.`);
 }
@@ -903,6 +919,8 @@ if (import.meta.env.DEV && params.has('card')) {
       must<HTMLElement>('#resSpills').textContent = '3';
       must<HTMLElement>('#resTime').textContent = '12:40';
       must<HTMLElement>('#resMaxTilt').textContent = '18.4°';
+      must<HTMLElement>('#resSpilled').textContent = '0.45컵';
+      updateResultBadge(3);
     }
   }
 }

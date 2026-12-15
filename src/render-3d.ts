@@ -53,8 +53,8 @@ export class CupRenderer3D {
   private lastCup: Cup | null = null;
   private dropCursor = 0;
   private emission = 0;
-  private readonly darkBackground = new THREE.Color('#111a21');
-  private readonly lightBackground = new THREE.Color('#d4e0ea');
+  private readonly darkBackground = new THREE.Color('#0c0f14');
+  private readonly lightBackground = new THREE.Color('#e8e4db');
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly keyLight: THREE.DirectionalLight;
   private readonly fillLight: THREE.DirectionalLight;
@@ -72,9 +72,9 @@ export class CupRenderer3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.9;
     this.renderer.transmissionResolutionScale = 0.4;
-    this.scene.background = new THREE.Color('#111a21');
+    this.scene.background = new THREE.Color('#0c0f14');
     // 안개는 원경 바닥에만 적용하고 컵과 물의 재질에서는 제외합니다.
-    this.scene.fog = new THREE.Fog('#111a21', 13, 30);
+    this.scene.fog = new THREE.Fog('#0c0f14', 13, 30);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
@@ -84,8 +84,8 @@ export class CupRenderer3D {
     room.dispose();
     pmrem.dispose();
 
-    this.scene.add(this.hemiLight = new THREE.HemisphereLight('#d8edff', '#6e5d43', 0.85));
-    const key = new THREE.DirectionalLight('#fff1d8', 2.1);
+    this.scene.add(this.hemiLight = new THREE.HemisphereLight('#d8edff', '#7a5e3c', 0.88));
+    const key = new THREE.DirectionalLight('#fff1d8', 2.2);
     key.position.set(-3.5, 8.5, 3.2);
     this.keyLight = key;
     this.scene.add(key);
@@ -94,7 +94,7 @@ export class CupRenderer3D {
     this.fillLight = fill;
     this.scene.add(fill);
 
-    this.floorMaterial = new THREE.MeshStandardMaterial({ color: '#15232a', roughness: 0.66, metalness: 0.12 });
+    this.floorMaterial = new THREE.MeshStandardMaterial({ color: '#14181f', roughness: 0.66, metalness: 0.12 });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), this.floorMaterial);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = FLOOR;
@@ -329,20 +329,20 @@ export class CupRenderer3D {
     const bg = light ? this.lightBackground : this.darkBackground;
     this.scene.background = bg;
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(bg);
-    this.floorMaterial.color.set(light ? '#becdd9' : '#15232a');
+    this.floorMaterial.color.set(light ? '#d5cfc2' : '#14181f');
     this.renderer.toneMappingExposure = light ? 0.96 : 0.9;
     this.scene.environmentIntensity = light ? 0.52 : 0.42;
     this.hemiLight.color.set(light ? '#ffffff' : '#d8edff');
-    this.hemiLight.groundColor.set(light ? '#7e90a0' : '#6e5d43');
-    this.hemiLight.intensity = light ? 1.15 : 0.85;
+    this.hemiLight.groundColor.set(light ? '#8d8476' : '#7a5e3c');
+    this.hemiLight.intensity = light ? 1.15 : 0.88;
     this.keyLight.color.set(light ? '#fff6e8' : '#fff1d8');
-    this.keyLight.intensity = light ? 1.95 : 2.1;
+    this.keyLight.intensity = light ? 1.95 : 2.2;
     this.fillLight.color.set(light ? '#a8d8ff' : '#91cfff');
     this.fillLight.intensity = light ? 0.9 : 1.0;
-    this.waterMaterial.color.set(light ? '#6ac2db' : '#cbe3e8');
-    this.waterMaterial.attenuationColor.set(light ? '#0a6e8e' : '#2d8b9b');
-    this.streamMaterial.color.set(light ? '#2f8fb0' : '#b5d2da');
-    this.sheetMaterial.color.set(light ? '#1f7494' : '#78979c');
+    this.waterMaterial.color.set(light ? '#5db8d4' : '#cbe3e8');
+    this.waterMaterial.attenuationColor.set(light ? '#00678c' : '#2d8b9b');
+    this.streamMaterial.color.set(light ? '#257c9e' : '#b5d2da');
+    this.sheetMaterial.color.set(light ? '#1b6987' : '#78979c');
     this.shadowMaterial.opacity = light ? 0.42 : 1;
     this.paperMaterial.color.set(light ? '#fffdf8' : '#f5f3ed');
     this.rimMaterial.color.set(light ? '#ffffff' : '#fffaed');
