@@ -32,8 +32,10 @@
 | 컨트롤 경계 | `--border-control` | `#6c727e` | `#75726a` | 보조 버튼 외곽선(3:1 이상) |
 | 스위치 OFF | `--switch-off-border` | `#767b87` | `#6d6b64` | 비활성 스위치 외곽선(4:1 이상) |
 | 슬라이더 비활성 트랙 | `--slider-track-off` | `#626875` | `#8c887e` | 슬라이더 채움 바깥 구간, 진행 트랙 |
-| 할로겐 CTA 배경 | `--halogen` | `#f0b354` | `#a65a00` | `.btn--primary`, 안전 카드 좌측 바 |
-| 할로겐 CTA 전경 | `--halogen-fg` | `#1a1103` | `#ffffff` | `.btn--primary` 텍스트 |
+| 할로겐 강조 배경 | `--halogen` | `#f0b354` | `#a65a00` | 다크 주요 CTA, 안전 카드 좌측 바 |
+| 할로겐 강조 전경 | `--halogen-fg` | `#1a1103` | `#ffffff` | 다크 주요 CTA 텍스트 |
+| 주요 CTA 배경 | `--cta-bg` | `#f0b354` | `#1c1f26` | `.btn--primary` 배경 |
+| 주요 CTA 전경 | `--cta-fg` | `#1a1103` | `#f7eedc` | `.btn--primary` 텍스트 |
 | 할로겐 강조 텍스트 | `--halogen-text` | `#f4c16f` | `#8f4d00` | `.eyebrow`, 설정 섹션 제목, 톱니 아이콘 |
 | 안전 카드 표면 | `--halogen-surface` | `rgba(240, 179, 84, 0.10)` | `#faf0d7` | `.safety-card` 배경 |
 | 워터 강조 | `--water` | `#63d2f3` | `#00678c` | 스위치 ON, 슬라이더 채움, 포커스 링, 활성 LED |
@@ -78,25 +80,27 @@
 
 ## Components
 
-- **Primary Action (`.btn--primary`)**: 화면당 핵심 행동(시작, 다시 시작, 설정 닫기)에만 `--halogen`을 사용합니다. 상단 1px 백색 반사선과 누름 축소(`scale(0.955)`) 피드백을 제공합니다.
+- **Primary Action (`.btn--primary`)**: 화면당 핵심 행동(시작, 다시 시작, 설정 닫기)에만 `--cta-bg`와 `--cta-fg`를 사용합니다. 다크에서는 할로겐 앰버(`#f0b354`), 라이트에서는 대시보드 차콜(`#1c1f26` 위 할로겐 크림 `#f7eedc`)을 사용해 명암비와 시인성을 확보합니다.
 - **Ghost Action (`.btn--ghost`) / Destructive (`.btn--danger`)**: 보조 이동은 중립 `--ghost-bg`, 측정 종료는 `--danger-bg` + `--danger-fg` + `--danger-border`를 사용합니다.
 - **Segmented Control (`.segmented`, `src/segmented-control.ts`)**: 2~3개 선택지(테마, 그래픽 모드, 3D 선명도, 프레임 제한)에 사용합니다. `role="radiogroup"`과 `role="radio"`, roving `tabIndex`, 좌우 화살표·`Home`·`End` 순환 탐색을 지원하며 `.segmented__thumb`가 선택 위치로 이동합니다.
 - **Settings Group Card (`.settings-group`)**: 섹션 `h3` 아래 항목을 인셋 카드로 묶고 행 사이를 `--hairline` 1px로 나눕니다.
 - **Toggle Switch (`.setting-toggle`) / Slider (`#fill`)**: 켜짐 상태와 실시간 수치(물 높이, 안정도 진행 바)에는 `--water`를 적용하고, 슬라이더 아래에 `30% · 60% · 92%` 눈금을 함께 표시합니다.
-- **Safety Card (`.safety-card`)**: `3px solid var(--halogen)` 좌측 바, `--halogen-surface` 배경, 인라인 SVG 경고 아이콘으로 야간 주행 화면과 대비를 맞춥니다.
-- **HUD & Bottom Bar**: 좌측 상태 칩·설정 알약 버튼과 우측 3열 `.stats` 패널에 `--surface-glass` + `backdrop-filter: blur(12px)`를 적용하고, 하단 `.water-shortcut`과 `#btnStop`을 높이 `48px` · 곡률 `14px`로 통일합니다.
+- **Safety Card (`.safety-card`)**: `::before` `3.5px` `--halogen` 좌측 직선 바, `--halogen-surface` 배경, 인라인 SVG 경고 아이콘으로 야간 주행 화면과 대비를 맞춥니다.
+- **Overlay Cards (`#cardLevel`, `#cardResult`)**: 3단 접지·확산 그림자(`--card-shadow`)와 반투명 블러(`--overlay-bg`, `--overlay-glow`) 위에 안착시킵니다.
+- **HUD & Bottom Bar**: 좌측 상태 칩·설정 알약 버튼과 우측 3열 `.stats` 패널에 `--surface-glass` + `backdrop-filter: blur(12px)`를 적용하고, 하단 `.water-shortcut`과 `#btnStop`을 높이 `48px` · 곡률 `14px`로 통일합니다. 비주행 상태에서는 `.hud`를 숨겨 오버레이 뒤에 얼룩이 비치지 않게 유지합니다.
 - **Result Card (`#cardResult`)**: 상단에 상태 뱃지(`.result-badge`, 무사고 시 `완벽한 주행`, 넘침 시 `넘침 N회`)를 두고 첫 셀(`.resultGrid__cell--primary`)에 동일 의미 색을 반영합니다.
 
 ## Layout
 
-- 데스크톱·태블릿(`min-width: 601px`): 설정 패널은 우측 폭 `min(420px, 100%)` 드로어로 엽니다.
-- 모바일(`max-width: 600px`): 설정 패널은 화면 높이 `88dvh` 하단 시트로 전환하고 상단 드래그 핸들을 표시합니다. 높이가 `520px` 이하인 가로 화면에서는 `100dvh` 전체 높이로 엽니다.
+- **타이틀 화면(모바일·데스크톱 공통)**: 떠 있는 모달 카드 테두리와 블러 분리감을 없애고 `--surface-canvas` 전체를 쓰는 단일 시네마틱 히어로 레이아웃을 사용합니다. 상단 풀폭 히어로 사진은 7단계 지수 커브 `--hero-fade` 그라디언트로 배경색(다크 `#08090c`, 라이트 `#f4f1ea`)에 용해되며 중앙 콘텐츠 컬럼(`max-width: 460px`)으로 이어집니다.
+- 데스크톱·태블릿(`min-width: 601px`): 타이틀 히어로 높이 `clamp(300px, 48vh, 450px)`, 설정 패널은 우측 폭 `min(420px, 100%)` 드로어로 엽니다.
+- 모바일(`max-width: 600px`): 타이틀 히어로 높이 `clamp(270px, 43vh, 380px)`, 설정 패널은 화면 높이 `88dvh` 하단 시트로 전환하며 상단 드래그 핸들을 표시합니다. 높이가 `520px` 이하인 가로 화면에서는 `100dvh` 전체 높이로 엽니다.
 - HUD와 하단 제어 바, 우측 상단·하단 요소는 `env(safe-area-inset-*)` 여백을 반영합니다.
 - 모바일 저장소의 개인정보처리방침·지원 로그 아코디언은 `mobile-ui.css`에서 `--surface-group`, `--border-surface`, `--ink-*` 토큰을 상속해 일체감을 유지합니다.
 
 ## Do's and Don'ts
 
-- **주요 행동에만 할로겐 CTA 적용**: 한 카드에서 두 개 이상의 버튼에 `--halogen`을 쓰지 않습니다.
+- **주요 행동에만 CTA 토큰 적용**: 한 카드에서 두 개 이상의 버튼에 `--cta-bg`를 쓰지 않습니다.
 - **물·센서와 경고 색 분리**: 수위·활성 토글·진행 바에는 `--water`를, 위험과 넘침 알림에만 `--danger-*`를 사용합니다.
 - **구형 WebView 호환 유지**: Android 7.0 WebView와 iOS 12 WebKit 호환을 위해 CSS 중첩 문법, `color-mix()`, `@starting-style`을 사용하지 않습니다.
 - **하드코딩 색상 금지**: `style.css`와 모바일 확장 CSS에 임의의 16진 색상이나 RGBA 값을 직접 넣지 않고 시맨틱 토큰을 참조합니다.
