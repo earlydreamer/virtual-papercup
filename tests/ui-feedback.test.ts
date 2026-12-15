@@ -12,6 +12,10 @@ interface FakeEvent {
   button?: number;
   clientX?: number;
   clientY?: number;
+  key?: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
 }
 
 class FakeClassList {
@@ -92,6 +96,12 @@ class FakeEl {
 
 class FakeDoc {
   private readonly listeners = new Map<string, Set<Listener>>();
+  private readonly rootAttrs = new Map<string, string>();
+  readonly documentElement = {
+    setAttribute: (name: string, value: string): void => { this.rootAttrs.set(name, value); },
+    getAttribute: (name: string): string | null => this.rootAttrs.get(name) ?? null,
+    removeAttribute: (name: string): void => { this.rootAttrs.delete(name); },
+  };
   readonly defaultView = {
     listeners: new Map<string, Set<Listener>>(),
     addEventListener(type: string, fn: Listener) {
@@ -214,4 +224,31 @@ test('감소 모션 설정에서는 리플을 생성하지 않고 눌림만 유�
   assert.equal(button.querySelectorAll('.tap-ripple').length, 0);
 
   cleanup();
+});
+
+test('initUiFeedback는 포인터와 키보드 입력 양식을 추적하고 정리한다', () => {
+  const doc = new FakeDoc();
+  const cleanup = initUiFeedback(doc as unknown as Document);
+
+  doc.emit({ type: 'pointerdown', target: null, pointerType: 'mouse', button: 0 });
+  assert.equal(doc.documentElement.getAttribute('data-input-modality'), 'pointer');
+
+  doc.emit({ type: 'keydown', target: null, key: 'Tab' });
+  assert.equal(doc.documentElement.getAttribute('data-input-modality'), 'keyboard');
+
+  doc.emit({ type: 'pointerdown', target: null, pointerType: 'touch' });
+  assert.equal(doc.documentElement.getAttribute('data-input-modality'), 'pointer');
+
+  doc.emit({ type: 'keydown', target: null, key: 'Tab', ctrlKey: true });
+  doc.emit({ type: 'keydown', target: null, key: 'a' });
+  assert.equal(doc.documentElement.getAttribute('data-input-modality'), 'pointer');
+
+  doc.emit({ type: 'keydown', target: null, key: 'ArrowDown' });
+  assert.equal(doc.documentElement.getAttribute('data-input-modality'), 'keyboard');
+
+  cleanup();
+  assert.equal(doc.documentElement.getAttribute('data-input-modality'), null);
+  doc.emit({ type: 'keydown', target: null, key: 'Tab' });
+  doc.emit({ type: 'pointerdown', target: null, pointerType: 'touch' });
+  assert.equal(doc.documentElement.getAttribute('data-input-modality'), null);
 });

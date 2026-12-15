@@ -1,5 +1,17 @@
 const PRESS_SELECTOR = '.btn, .settings-trigger, .icon-button, .setting-button, .water-shortcut, .text-button';
 const RIPPLE_SELECTOR = '.btn, .settings-trigger, .setting-button, .water-shortcut';
+const KEYBOARD_NAV_KEYS = new Set([
+  'Tab',
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Enter',
+  ' ',
+  'Escape',
+  'Home',
+  'End',
+]);
 
 const pulseTimers = new WeakMap<HTMLElement, Map<string, ReturnType<typeof setTimeout>>>();
 
@@ -145,11 +157,16 @@ export function initUiFeedback(root: Document = document, options: UiFeedbackOpt
     }
   };
 
+  const setInputModality = (modality: 'pointer' | 'keyboard'): void => {
+    root.documentElement?.setAttribute?.('data-input-modality', modality);
+  };
+
   const onPointerDown = (event: Event): void => {
     const pointerEvent = event as PointerEvent;
     if (pointerEvent.pointerType === 'mouse' && typeof pointerEvent.button === 'number' && pointerEvent.button !== 0) {
       return;
     }
+    setInputModality('pointer');
     const el = findFeedbackTarget(event.target);
     if (!el) return;
 
@@ -167,6 +184,14 @@ export function initUiFeedback(root: Document = document, options: UiFeedbackOpt
     }
   };
 
+  const onKeyDown = (event: Event): void => {
+    const keyEvent = event as KeyboardEvent;
+    if (keyEvent.metaKey || keyEvent.ctrlKey || keyEvent.altKey) return;
+    if (KEYBOARD_NAV_KEYS.has(keyEvent.key)) {
+      setInputModality('keyboard');
+    }
+  };
+
   const onPointerLeave = (event: Event): void => {
     const pointerEvent = event as PointerEvent;
     const el = findFeedbackTarget(event.target);
@@ -177,6 +202,7 @@ export function initUiFeedback(root: Document = document, options: UiFeedbackOpt
   };
 
   root.addEventListener('pointerdown', onPointerDown);
+  root.addEventListener('keydown', onKeyDown);
   root.addEventListener('pointerup', releaseAll);
   root.addEventListener('pointercancel', releaseAll);
   root.addEventListener('pointerleave', onPointerLeave, true);
@@ -185,10 +211,12 @@ export function initUiFeedback(root: Document = document, options: UiFeedbackOpt
 
   return () => {
     root.removeEventListener('pointerdown', onPointerDown);
+    root.removeEventListener('keydown', onKeyDown);
     root.removeEventListener('pointerup', releaseAll);
     root.removeEventListener('pointercancel', releaseAll);
     root.removeEventListener('pointerleave', onPointerLeave, true);
     view?.removeEventListener('blur', releaseAll);
+    root.documentElement?.removeAttribute?.('data-input-modality');
     for (const el of Array.from(activeTargets)) {
       const timer = releaseTimers.get(el);
       if (timer !== undefined) clearTimeout(timer);

@@ -500,6 +500,12 @@ button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
   outline-offset: 3px;
 }
 
+[tabindex='-1']:focus,
+[tabindex='-1']:focus-visible,
+:root[data-input-modality='pointer'] :focus-visible {
+  outline: none;
+}
+
 /* ---------- HUD ---------- */
 
 .hud {
