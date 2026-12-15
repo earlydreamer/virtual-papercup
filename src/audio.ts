@@ -50,3 +50,7 @@ export function vibrate(ms: number | number[]): void {
     navigator.vibrate(ms);
   }
 }
+
+export function supportsVibration(): boolean {
+  return typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+}

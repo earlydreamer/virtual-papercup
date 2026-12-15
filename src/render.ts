@@ -329,7 +329,6 @@ export function drawGauge(
 export function drawLevelDial(
   ctx: CanvasRenderingContext2D,
   size: number,
-  deg: number,
   stable: number,
 ): void {
   const cx = size / 2;
@@ -361,10 +360,5 @@ export function drawLevelDial(
   ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * stable);
   ctx.stroke();
 
-  ctx.fillStyle = 'rgba(238,242,247,0.92)';
-  ctx.font = `600 ${Math.round(size * 0.19)}px -apple-system, system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(`${deg.toFixed(1)}°`, cx, cy + 2);
   ctx.restore();
 }

@@ -1,5 +1,5 @@
 import { Cup } from './core/cup.ts';
-import { calibrate, LowPassTilt, tiltAngleDeg, tiltFrom, GRAVITY } from './core/attitude.ts';
+import { calibrate, LowPassTilt, tiltFrom, GRAVITY } from './core/attitude.ts';
 import type { Calibration } from './core/attitude.ts';
 import type { MotionSample, Tilt } from './core/types.ts';
 import { rotateTiltByYaw, sensorTiltToScene } from './scene-coordinates.ts';
@@ -10,16 +10,18 @@ import {
   requestMotionPermission,
   subscribeMotion,
 } from './sensor.ts';
-import { initAudio, playSpill, playStart, vibrate } from './audio.ts';
+import { initAudio, playSpill, playStart, supportsVibration, vibrate } from './audio.ts';
+import { settingsModalFor } from './settings-modal.ts';
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, resetPresentation } from './preferences.ts';
-import type { Preferences, Quality, RenderMode } from './preferences.ts';
-import { loadCalibration, saveCalibration } from './calibration-storage.ts';
+import type { FrameLimit, Preferences, Quality, RenderMode } from './preferences.ts';
+import { RenderBudget } from './render-budget.ts';
 
 let preferences: Preferences;
 try { preferences = loadPreferences(localStorage); } catch { preferences = { ...DEFAULT_PREFERENCES }; }
+try { localStorage.removeItem('papercup-calibration'); } catch { /* 기존 기준은 읽지 않습니다. */ }
 
 /** 세션 상태. 전이는 전부 사용자 조작이나 명시적 완료로만 일어난다. */
-type Mode = 'idle' | 'leveling' | 'ready' | 'running' | 'stopped';
+type Mode = 'idle' | 'leveling' | 'running' | 'stopped';
 
 const canvas = must<HTMLCanvasElement>('#scene');
 const ctx = context2d(canvas);
@@ -29,6 +31,7 @@ const renderStatus = must<HTMLElement>('#renderStatus');
 const cameraOptions = must<HTMLElement>('#cameraOptions');
 const qualityOptions = must<HTMLElement>('#qualityOptions');
 const settingsDialog = must<HTMLDialogElement>('#settingsDialog');
+const settingsModal = settingsModalFor(settingsDialog, must<HTMLElement>('#app'));
 const settingsButton = must<HTMLButtonElement>('#btnSettings');
 const saveStatus = must<HTMLElement>('#settingsSaveStatus');
 const graphicsNotice = must<HTMLElement>('#graphicsNotice');
@@ -40,15 +43,20 @@ let renderRequest = 0;
 let activeRenderMode: '2d' | '3d' = '2d';
 const gaugeCanvas = must<HTMLCanvasElement>('#gauge');
 const gctx = context2d(gaugeCanvas);
+let sceneWidth = 0;
+let sceneHeight = 0;
+let gaugeWidth = 88;
+let gaugeHeight = 88;
 const levelDial = must<HTMLCanvasElement>('#levelDial');
 const lctx = context2d(levelDial);
-const readyDial = must<HTMLCanvasElement>('#readyDial');
-const rctx = context2d(readyDial);
 
 const elSpills = must<HTMLElement>('#spills');
 const elClock = must<HTMLElement>('#clock');
 const elWater = must<HTMLElement>('#water');
 const elState = must<HTMLElement>('#state');
+const elFps = must<HTMLElement>('#fpsBadge');
+const hud = must<HTMLElement>('.hud');
+const waterShortcut = must<HTMLButtonElement>('[data-open-water]');
 const elFill = must<HTMLInputElement>('#fill');
 const elKeepFill = must<HTMLInputElement>('#keepFill');
 const elFillLabel = must<HTMLElement>('#fillLabel');
@@ -58,14 +66,11 @@ const elStability = must<HTMLElement>('#stability');
 const elCountdown = must<HTMLElement>('#countdown');
 const elProgress = must<HTMLElement>('#progress');
 const elLevelHint = must<HTMLElement>('#levelHint');
-const elReadyTilt = must<HTMLElement>('#readyTilt');
-const elReadyG = must<HTMLElement>('#readyG');
 const elBtnStop = must<HTMLButtonElement>('#btnStop');
 
 const cards = {
   intro: must<HTMLElement>('#cardIntro'),
   level: must<HTMLElement>('#cardLevel'),
-  ready: must<HTMLElement>('#cardReady'),
   result: must<HTMLElement>('#cardResult'),
 };
 
@@ -76,13 +81,16 @@ elKeepFill.checked = preferences.keepFill;
 
 let cup = new Cup({ fill: fillRatio(), keepFill: preferences.keepFill });
 let calibration: Calibration | null = null;
-try { calibration = loadCalibration(localStorage); } catch { /* 저장소 없이도 기준을 설정할 수 있습니다. */ }
-let calibrationSaved = calibration !== null;
 let mode: Mode = 'idle';
+let levelReturnCard: 'intro' | 'result' = 'intro';
 let levelStart = 0;
 let levelSamples: MotionSample[] = [];
 let lastSample: MotionSample | null = null;
 let lastT = 0;
+const renderBudget = new RenderBudget();
+let renderElapsed = 0;
+let fpsWindowStart = 0;
+let fpsFrames = 0;
 let flash = 0;
 let reportedSpills = 0;
 let smoothed: Tilt = { x: 0, y: 0 };
@@ -94,6 +102,7 @@ const lp = new LowPassTilt(0.22);
 /** 데스크톱·권한 거부 시 마우스/터치로 기울기를 흉내낸다. */
 let pointerTilt: Tilt | null = null;
 let sensorReady = false;
+let motionActionPending = false;
 
 // 합성 입력과 자동 시작은 개발 서버에서만 사용합니다.
 const params = new URLSearchParams(import.meta.env.DEV ? location.search : '');
@@ -122,10 +131,16 @@ function fillRatio(): number {
 function resize(): void {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const rect = canvas.getBoundingClientRect();
+  sceneWidth = rect.width;
+  sceneHeight = rect.height;
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const gs = gaugeCanvas.getBoundingClientRect();
+  gaugeWidth = gs.width || 88;
+  gaugeHeight = gs.height || 88;
   renderer3d?.resize(rect.width, rect.height);
+  renderBudget.invalidate();
 }
 
 async function selectRenderMode(): Promise<void> {
@@ -136,7 +151,7 @@ async function selectRenderMode(): Promise<void> {
     try {
       const { CupRenderer3D } = await import('./render-3d.ts');
       if (request !== renderRequest) return;
-      renderer3d ??= new CupRenderer3D(canvas3d);
+      renderer3d ??= new CupRenderer3D(canvas3d, () => renderBudget.invalidate());
       applyRenderPreferences();
       resize();
       activeRenderMode = '3d';
@@ -152,13 +167,16 @@ async function selectRenderMode(): Promise<void> {
     activeRenderMode = '2d';
     canvas3d.hidden = true;
     cameraOptions.hidden = qualityOptions.hidden = true;
+    resize();
     renderStatus.textContent = '기존 종이컵 단면으로 봅니다.';
   }
   preferences.renderMode = renderMode.value as RenderMode;
+  renderBudget.invalidate();
   persistPreferences();
 }
 
 function fallbackTo2d(message: string): void {
+  renderBudget.invalidate();
   renderRequest++;
   activeRenderMode = '2d';
   canvas3d.hidden = true;
@@ -171,6 +189,7 @@ function fallbackTo2d(message: string): void {
   persistPreferences();
   renderer3d?.dispose();
   renderer3d = null;
+  resize();
 }
 
 canvas3d.addEventListener('webglcontextlost', (event) => {
@@ -194,20 +213,25 @@ function persistPreferences(): void {
 function applyRenderPreferences(): void {
   renderer3d?.setQuality(preferences.quality);
   renderer3d?.setCameraLocked(preferences.cameraLocked);
+  renderBudget.invalidate();
 }
 
 function syncPreferences(): void {
   renderMode.value = preferences.renderMode;
   must<HTMLSelectElement>('#quality').value = preferences.quality;
+  must<HTMLSelectElement>('#frameLimit').value = String(preferences.frameLimit);
   must<HTMLInputElement>('#cameraLock').checked = preferences.cameraLocked;
   must<HTMLInputElement>('#showGauge').checked = preferences.showGauge;
+  must<HTMLInputElement>('#showFps').checked = preferences.showFps;
+  elFps.hidden = !preferences.showFps;
+  if (!preferences.showFps) { fpsWindowStart = 0; fpsFrames = 0; elFps.textContent = '-- fps'; }
   must<HTMLInputElement>('#sound').checked = preferences.sound;
   must<HTMLButtonElement>('#btnTestSound').disabled = !preferences.sound;
   const vibrationInput = must<HTMLInputElement>('#vibration');
-  const supportsVibration = typeof navigator.vibrate === 'function';
-  vibrationInput.checked = preferences.vibration && supportsVibration;
-  vibrationInput.disabled = !supportsVibration;
-  must<HTMLElement>('#vibrationHint').textContent = supportsVibration
+  const vibrationAvailable = supportsVibration();
+  vibrationInput.checked = preferences.vibration && vibrationAvailable;
+  vibrationInput.disabled = !vibrationAvailable;
+  must<HTMLElement>('#vibrationHint').textContent = vibrationAvailable
     ? '물이 넘칠 때 진동으로 알려줍니다.' : '이 브라우저는 진동을 지원하지 않습니다.';
   elFill.value = String(preferences.fill);
   elFillLabel.textContent = `${preferences.fill}%`;
@@ -217,9 +241,9 @@ function syncPreferences(): void {
   }
 }
 
-function openSettings(water = false): void {
-  if (settingsDialog.open || mode === 'leveling') return;
-  settingsReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : settingsButton;
+function openSettings(invoker: HTMLElement, section: 'general' | 'water' = 'general'): void {
+  if (settingsModal.open || mode === 'leveling') return;
+  settingsReturnFocus = invoker;
   settingsOpenedAt = mode === 'running' ? performance.now() : null;
   must<HTMLElement>('#settingsPauseHint').textContent = mode === 'running'
     ? '측정을 잠시 멈췄습니다. 설정을 닫으면 이어집니다.' : '화면과 알림은 바로 적용됩니다.';
@@ -227,22 +251,23 @@ function openSettings(water = false): void {
   must<HTMLButtonElement>('#btnApplyFill').hidden = mode !== 'running';
   must<HTMLElement>('#applyFillStatus').textContent = '';
   if (mode === 'running') setState('설정 중 · 일시 정지');
-  settingsDialog.showModal();
-  const heading = must<HTMLElement>(water ? '#waterTitle' : '#settingsTitle');
-  heading.focus();
-  if (water) heading.scrollIntoView({ block: 'start' });
+  const heading = must<HTMLElement>(section === 'water' ? '#waterTitle' : '#settingsTitle');
+  settingsModal.show(heading);
+  if (section !== 'general') heading.scrollIntoView({ block: 'start' });
   else must<HTMLElement>('.settings-content').scrollTop = 0;
 }
 
-settingsButton.addEventListener('click', () => openSettings());
-must<HTMLButtonElement>('#btnTitleSettings').addEventListener('click', () => openSettings());
+const titleSettingsButton = must<HTMLButtonElement>('#btnTitleSettings');
+settingsButton.addEventListener('click', () => openSettings(settingsButton));
+titleSettingsButton.addEventListener('click', () => openSettings(titleSettingsButton));
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-open-water]')) {
-  button.addEventListener('click', () => openSettings(true));
+  button.addEventListener('click', () => openSettings(button, 'water'));
 }
 for (const selector of ['#btnCloseSettings', '#btnDoneSettings']) {
-  must<HTMLButtonElement>(selector).addEventListener('click', () => settingsDialog.close());
+  must<HTMLButtonElement>(selector).addEventListener('click', () => settingsModal.close());
 }
 settingsDialog.addEventListener('close', () => {
+  renderBudget.invalidate();
   if (settingsOpenedAt !== null && mode === 'running') {
     runStart += performance.now() - settingsOpenedAt;
     setState('주행 중');
@@ -250,6 +275,7 @@ settingsDialog.addEventListener('close', () => {
   settingsOpenedAt = null;
   lastT = performance.now();
   settingsReturnFocus?.focus();
+  settingsReturnFocus = null;
 });
 // 패널 안에서 시작한 드래그가 배경에서 끝나도 닫지 않습니다.
 let backdropPressed = false;
@@ -259,7 +285,7 @@ settingsDialog.addEventListener('pointerdown', e => {
 });
 settingsDialog.addEventListener('click', e => {
   const rect = settingsDialog.getBoundingClientRect();
-  if (backdropPressed && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) settingsDialog.close();
+  if (backdropPressed && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) settingsModal.close();
   backdropPressed = false;
 });
 
@@ -268,7 +294,13 @@ must<HTMLSelectElement>('#quality').addEventListener('change', e => {
   applyRenderPreferences();
   persistPreferences();
 });
-for (const [id, key] of [['cameraLock', 'cameraLocked'], ['showGauge', 'showGauge'], ['sound', 'sound'], ['vibration', 'vibration']] as const) {
+must<HTMLSelectElement>('#frameLimit').addEventListener('change', e => {
+  const value = Number((e.currentTarget as HTMLSelectElement).value);
+  preferences.frameLimit = (value === 30 || value === 60 || value === 0 ? value : 60) as FrameLimit;
+  renderBudget.invalidate();
+  persistPreferences();
+});
+for (const [id, key] of [['cameraLock', 'cameraLocked'], ['showGauge', 'showGauge'], ['showFps', 'showFps'], ['sound', 'sound'], ['vibration', 'vibration']] as const) {
   must<HTMLInputElement>(`#${id}`).addEventListener('change', e => {
     preferences[key] = (e.currentTarget as HTMLInputElement).checked;
     if (key === 'sound' && preferences.sound) initAudio();
@@ -276,13 +308,6 @@ for (const [id, key] of [['cameraLock', 'cameraLocked'], ['showGauge', 'showGaug
     applyRenderPreferences();
     syncPreferences();
     persistPreferences();
-  });
-}
-for (const button of document.querySelectorAll<HTMLButtonElement>('[data-camera]')) {
-  button.addEventListener('click', () => {
-    const direction = button.dataset.camera;
-    renderer3d?.rotateView(direction === 'left' ? -Math.PI / 8 : direction === 'right' ? Math.PI / 8 : 0,
-      direction === 'up' ? -Math.PI / 16 : direction === 'down' ? Math.PI / 16 : 0);
   });
 }
 must<HTMLButtonElement>('#btnTestSound').addEventListener('click', () => {
@@ -294,6 +319,7 @@ elKeepFill.addEventListener('change', () => {
   persistPreferences();
 });
 must<HTMLButtonElement>('#btnApplyFill').addEventListener('click', () => {
+  renderBudget.invalidate();
   cup.setFill(fillRatio());
   elWater.textContent = `${Math.round(cup.fill * 100)}%`;
   must<HTMLElement>('#applyFillStatus').textContent = `현재 물 높이를 ${preferences.fill}%로 바꿨습니다. 넘침 기록은 이어집니다.`;
@@ -308,19 +334,30 @@ must<HTMLButtonElement>('#btnResetPreferences').addEventListener('click', () => 
 });
 
 function sceneSize(): { w: number; h: number } {
+  if (sceneWidth > 0 && sceneHeight > 0) return { w: sceneWidth, h: sceneHeight };
   const rect = canvas.getBoundingClientRect();
   return { w: rect.width, h: rect.height };
 }
 
-function showCard(name: keyof typeof cards | null): void {
+function showCard(name: keyof typeof cards | null, focusTarget?: HTMLElement): void {
+  renderBudget.invalidate();
+  const measuring = name === null;
   for (const [k, el] of Object.entries(cards)) {
     el.hidden = k !== name;
   }
-  elOverlay.classList.toggle('hidden', name === null);
-  elBtnStop.hidden = name !== null;
+  elOverlay.classList.toggle('hidden', measuring);
+  elBtnStop.hidden = !measuring;
+  waterShortcut.hidden = !measuring;
   settingsButton.hidden = name === 'intro';
-  settingsButton.disabled = mode === 'leveling';
-  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-open-water]')) button.disabled = mode === 'leveling';
+  settingsButton.disabled = name === 'level';
+  canvas3d.toggleAttribute('inert', !measuring);
+  if (measuring) canvas3d.tabIndex = 0;
+  else canvas3d.removeAttribute('tabindex');
+  // inert 미지원 브라우저에서도 카드 뒤의 캔버스를 접근성 트리에서 제외합니다.
+  if (!('inert' in HTMLElement.prototype)) canvas3d.setAttribute('aria-hidden', String(!measuring));
+  if (measuring) hud.removeAttribute('aria-hidden');
+  focusTarget?.focus();
+  if (!measuring) hud.setAttribute('aria-hidden', 'true');
 }
 
 function setState(text: string): void {
@@ -361,18 +398,30 @@ function getStability(samples: readonly MotionSample[]): number {
 // --- 세션 절차 ---
 
 function beginLeveling(): void {
-  if (preferences.sound) initAudio();
+  if (mode !== 'idle' && mode !== 'stopped') return;
+  levelReturnCard = mode === 'stopped' ? 'result' : 'intro';
   mode = 'leveling';
   levelStart = performance.now();
   levelSamples = [];
+  calibration = null;
   lastSample = null;
+  pointerTilt = null;
   lp.reset();
-  showCard('level');
   setState('기준 설정 중');
   elStability.textContent = '—';
   elCountdown.textContent = `${(LEVEL_MS / 1000).toFixed(1)}s`;
   elProgress.style.width = '0%';
   elLevelHint.textContent = sensorReady ? '측정 중…' : '센서 없이 체험 모드로 진행합니다';
+  showCard('level', must<HTMLElement>('#levelTitle'));
+}
+
+function failLeveling(message: string): void {
+  levelSamples = [];
+  mode = levelReturnCard === 'result' ? 'stopped' : 'idle';
+  must<HTMLElement>(`#${cards[levelReturnCard].id} [data-motion-status]`).textContent = message;
+  setState('기준 설정 실패');
+  const retry = levelReturnCard === 'result' ? '#btnAgain' : '#btnTitleStart';
+  showCard(levelReturnCard, must<HTMLElement>(retry));
 }
 
 function finishLeveling(): void {
@@ -381,37 +430,19 @@ function finishLeveling(): void {
     try {
       cal = calibrate(levelSamples);
     } catch {
-      calibration = null;
-      calibrationSaved = false;
-      must<HTMLElement>('#titleHint').textContent = '기준을 잡지 못했습니다. 다시 시도해 주세요.';
-      must<HTMLButtonElement>('#btnLevel').textContent = '기준 잡기';
-      setState('대기');
-      mode = 'idle';
-      showCard('intro');
+      failLeveling('기준을 잡지 못했습니다. 기기를 움직이지 말고 다시 시작해 주세요.');
       return;
     }
   } else {
-    // 센서가 없으면 표준 자세를 기준으로 둔다. 실기기에서는 도달하지 않는다.
+    // 센서가 없으면 표준 자세를 기준으로 둔다.
     cal = calibrate([{ acc: { x: 0, y: 0, z: GRAVITY }, t: 0 }]);
   }
-  calibration = cal;
-  let saved = false;
-  try { saved = saveCalibration(localStorage, cal); } catch { /* 저장소 접근이 막힐 수 있습니다. */ }
-  calibrationSaved = saved;
-  mode = 'ready';
-  must<HTMLElement>('#readySaveStatus').textContent = saved
-    ? '기준을 저장했습니다. 다음에도 사용할 수 있습니다.'
-    : '기준을 저장할 수 없어 이 화면에서만 유지됩니다.';
-  updateTitleCalibration();
-  showCard('ready');
-  setState('준비 완료');
-  elReadyG.textContent = cal.gMag.toFixed(2);
-  elReadyTilt.textContent = '0.0°';
-  drawLevelDial(rctx, 140, 0, 1);
+  levelSamples = [];
+  beginRunning(cal);
 }
 
-function beginRunning(): void {
-  if (!calibration) return;
+function beginRunning(cal: Calibration): void {
+  calibration = cal;
   cup = new Cup({ fill: fillRatio(), keepFill: elKeepFill.checked });
   lp.reset();
   flash = 0;
@@ -422,8 +453,8 @@ function beginRunning(): void {
   reportedSpills = 0;
   elSpills.textContent = '0';
   elClock.textContent = '0:00';
-  showCard(null);
   setState('주행 중');
+  showCard(null, elState);
   if (preferences.sound) { initAudio(); playStart(); }
 }
 
@@ -431,25 +462,18 @@ function stopRunning(reason: string = '종료'): void {
   if (mode !== 'running') return;
   runElapsed = performance.now() - runStart;
   mode = 'stopped';
-  showCard('result');
+  calibration = null;
   setState(reason);
   must<HTMLElement>('#resSpills').textContent = String(cup.spills);
   must<HTMLElement>('#resTime').textContent = fmtClock(runElapsed);
   must<HTMLElement>('#resMaxTilt').textContent = `${maxTiltDeg.toFixed(1)}°`;
   const cups = cup.spilledVolume.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
   must<HTMLElement>('#resSpilled').textContent = `${cups}컵`;
-}
-
-function updateTitleCalibration(): void {
-  must<HTMLElement>('#titleHint').textContent = calibration
-    ? (calibrationSaved ? '저장된 기준을 사용합니다. 필요하면 다시 잡아 주세요.' : '기준을 사용합니다. 저장할 수 없어 이 화면에서만 유지됩니다.')
-    : '측정하기 전에 정차 상태에서 기준을 잡아 주세요.';
-  must<HTMLButtonElement>('#btnLevel').textContent = calibration ? '기준 다시 잡기' : '기준 잡기';
+  showCard('result', must<HTMLElement>('#resultTitle'));
 }
 
 function resetAll(): void {
-  cup = new Cup({ fill: fillRatio() });
-  updateTitleCalibration();
+  cup = new Cup({ fill: fillRatio(), keepFill: elKeepFill.checked });
   mode = 'idle';
   smoothed = { x: 0, y: 0 };
   lp.reset();
@@ -460,8 +484,8 @@ function resetAll(): void {
   elSpills.textContent = '0';
   elClock.textContent = '0:00';
   elWater.textContent = `${Math.round(cup.fill * 100)}%`;
-  setState(calibration ? '준비 완료' : '대기');
-  showCard('intro');
+  setState('대기');
+  showCard('intro', must<HTMLElement>('#introTitle'));
 }
 
 // --- 샘플 처리 ---
@@ -475,16 +499,6 @@ function tiltFromSensor(): Tilt {
   return { x: 0, y: 0 };
 }
 
-function currentDeg(): number {
-  if (sensorReady && calibration && lastSample) {
-    return tiltAngleDeg(calibration, lastSample);
-  }
-  if (pointerTilt) {
-    return (Math.atan(Math.hypot(pointerTilt.x, pointerTilt.y)) * 180) / Math.PI;
-  }
-  return 0;
-}
-
 function onSpill(): void {
   if (preferences.sound) playSpill();
   if (preferences.vibration) vibrate([40, 60, 40]);
@@ -494,9 +508,11 @@ function onSpill(): void {
 // --- 프레임 ---
 
 function frame(t: number): void {
-  const paused = settingsDialog.open;
-  const dt = paused ? 0 : lastT === 0 ? 16.7 : Math.min(t - lastT, 50);
+  const paused = document.hidden || settingsModal.open || mode === 'idle' || mode === 'stopped';
+  const frameGap = lastT === 0 ? 16.7 : Math.max(0, t - lastT);
+  const dt = paused ? 0 : Math.min(frameGap, 50);
   animationTime += dt;
+  renderElapsed += dt;
   lastT = t;
 
   if (!paused) {
@@ -508,24 +524,20 @@ function frame(t: number): void {
 
       const stab = sensorReady ? getStability(levelSamples) : 1;
       elStability.textContent = `${Math.round(stab * 100)}%`;
-      drawLevelDial(lctx, 140, currentDeg(), stab);
+      drawLevelDial(lctx, 140, stab);
 
       if (sensorReady) {
         elLevelHint.textContent =
           stab > 0.8 ? '좋습니다. 그대로 유지하세요' : '차가 흔들리고 있습니다. 정지 상태를 유지하세요';
       }
 
+      smoothed = lp.push({ x: 0, y: 0 });
       if (elapsed >= LEVEL_MS) finishLeveling();
-      smoothed = lp.push({ x: 0, y: 0 });
-    } else if (mode === 'ready') {
-      const deg = currentDeg();
-      elReadyTilt.textContent = `${deg.toFixed(1)}°`;
-      drawLevelDial(rctx, 140, deg, sensorReady ? getStability(levelSamples) : 1);
-      smoothed = lp.push({ x: 0, y: 0 });
     } else if (mode === 'running') {
       smoothed = lp.push(tiltFromSensor());
       runElapsed = t - runStart;
-      elClock.textContent = fmtClock(runElapsed);
+      const clock = fmtClock(runElapsed);
+      if (elClock.textContent !== clock) elClock.textContent = clock;
       // 뒤집힘은 기울기 수치가 0 으로 나오므로 각도 표시를 따로 둔다.
       const deg = smoothed.overturned
         ? 90
@@ -542,7 +554,8 @@ function frame(t: number): void {
     : smoothed;
   if (!paused) cup.step(sceneTilt, dt);
 
-  elWater.textContent = `${Math.round(cup.fill * 100)}%`;
+  const water = `${Math.round(cup.fill * 100)}%`;
+  if (elWater.textContent !== water) elWater.textContent = water;
 
   if (cup.spills > reportedSpills) {
     reportedSpills = cup.spills;
@@ -557,23 +570,47 @@ function frame(t: number): void {
 
   if (flash > 0) flash = Math.max(0, flash - dt / 420);
 
-  const { w, h } = sceneSize();
+  if (paused) {
+    fpsWindowStart = 0;
+    fpsFrames = 0;
+  }
+
+  // 물리는 매 프레임 갱신하고 표시 주기만 선택한 프레임 제한에 맞춥니다.
+  const draw = !document.hidden && renderBudget.shouldRender(t, !paused, preferences.frameLimit);
+  if (!draw) { requestAnimationFrame(frame); return; }
+  if (preferences.showFps && !paused) {
+    if (fpsWindowStart === 0) {
+      fpsWindowStart = t;
+      fpsFrames = 0;
+    } else {
+      fpsFrames++;
+      const fpsElapsed = t - fpsWindowStart;
+      if (fpsElapsed >= 500) {
+        elFps.textContent = `${Math.round(fpsFrames * 1000 / fpsElapsed)} fps`;
+        fpsWindowStart = t;
+        fpsFrames = 0;
+      }
+    }
+  }
   if (activeRenderMode === '3d' && renderer3d) {
     try {
-      renderer3d.render(cup, dt, animationTime, sceneTilt);
+      renderer3d.render(cup, renderElapsed, animationTime, sceneTilt);
     } catch {
       fallbackTo2d('3D 화면을 표시하지 못해 2D로 전환했습니다.');
     }
   }
   if (activeRenderMode === '2d') {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const { w, h } = sceneSize();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawScene({ ctx, w, h, cup, tilt: smoothed, flash, running: mode === 'running', now: animationTime });
   }
+  renderElapsed = 0;
 
   if (mode === 'running' && preferences.showGauge) {
     gaugeCanvas.style.opacity = '1';
-    const gs = gaugeCanvas.getBoundingClientRect();
-    gctx.clearRect(0, 0, gs.width, gs.height);
-    drawGauge(gctx, gs.width / 2, gs.height / 2, Math.min(gs.width, gs.height) / 2 - 6, smoothed);
+    gctx.clearRect(0, 0, gaugeWidth, gaugeHeight);
+    drawGauge(gctx, gaugeWidth / 2, gaugeHeight / 2, Math.min(gaugeWidth, gaugeHeight) / 2 - 6, smoothed);
   } else {
     gaugeCanvas.style.opacity = '0';
   }
@@ -596,7 +633,7 @@ function updatePointerTilt(e: PointerEvent): void {
 
 // 3D 드래그는 카메라 전용입니다. 체험용 물 기울기는 방향키로 조작합니다.
 canvas.addEventListener('pointermove', (e) => {
-  if (settingsDialog.open || mode !== 'running' || activeRenderMode !== '2d') return;
+  if (settingsModal.open || mode !== 'running' || activeRenderMode !== '2d') return;
   updatePointerTilt(e);
 });
 canvas.addEventListener('pointerleave', () => {
@@ -604,7 +641,7 @@ canvas.addEventListener('pointerleave', () => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (settingsDialog.open || mode !== 'running' || sensorReady) return;
+  if (settingsModal.open || mode !== 'running' || sensorReady) return;
   if (e.target instanceof HTMLElement && e.target.closest('input, select, button, summary')) return;
   const step = 0.12;
   const cur = pointerTilt ?? { x: 0, y: 0 };
@@ -626,53 +663,44 @@ if (isMotionSupported()) {
   });
 }
 
+document.addEventListener('visibilitychange', () => {
+  lastT = 0;
+  renderElapsed = 0;
+  renderBudget.invalidate();
+  if (document.hidden) lp.reset();
+  if (mode === 'leveling') {
+    levelSamples = [];
+    levelStart = performance.now();
+  }
+});
+
 // --- 버튼 ---
 
-must<HTMLButtonElement>('#btnLevel').addEventListener('click', () => {
-  void (async () => {
-    if (preferences.sound) initAudio();
-    if (isMotionSupported() && !sensorReady) {
-      sensorReady = await requestMotionPermission();
-      if (!sensorReady) {
-        elNotice.textContent = '센서 권한이 없어 마우스·방향키 체험 모드로 진행합니다';
-      }
-    }
-    beginLeveling();
-  })();
-});
-
-must<HTMLButtonElement>('#btnTitleStart').addEventListener('click', () => {
-  if (!calibration) {
-    must<HTMLElement>('#titleHint').textContent = '먼저 기준 잡기를 눌러 현재 자세를 설정해 주세요.';
-    must<HTMLButtonElement>('#btnLevel').focus();
+function withMotion(buttonId: string, action: () => void): void {
+  const button = must<HTMLButtonElement>(`#${buttonId}`);
+  if (motionActionPending) return;
+  if (preferences.sound) initAudio();
+  if (!isMotionSupported() || sensorReady) {
+    action();
     return;
   }
-  void (async () => {
-    if (preferences.sound) initAudio();
-    if (isMotionSupported() && !sensorReady) {
-      sensorReady = await requestMotionPermission();
-      if (!sensorReady) elNotice.textContent = '센서 권한이 없어 마우스·방향키 체험 모드로 진행합니다';
-    }
-    beginRunning();
-  })();
-});
 
-must<HTMLButtonElement>('#btnStart').addEventListener('click', () => {
-  beginRunning();
-});
-must<HTMLButtonElement>('#btnReadyHome').addEventListener('click', () => {
-  updateTitleCalibration();
-  showCard('intro');
-});
-must<HTMLButtonElement>('#btnRelevel').addEventListener('click', () => {
-  beginLeveling();
-});
-must<HTMLButtonElement>('#btnRelevel2').addEventListener('click', () => {
-  beginLeveling();
-});
-must<HTMLButtonElement>('#btnAgain').addEventListener('click', () => {
-  beginRunning();
-});
+  motionActionPending = true;
+  void requestMotionPermission().then((ready) => {
+    sensorReady = ready;
+    if (document.hidden || settingsModal.open || !button.getClientRects().length) return;
+    const status = button.closest('.card')?.querySelector<HTMLElement>('[data-motion-status]') ?? elNotice;
+    status.textContent = ready ? '' : '센서 권한이 없어 마우스·방향키 체험 모드로 진행합니다';
+    action();
+  }).finally(() => { motionActionPending = false; });
+}
+
+for (const id of ['btnTitleStart', 'btnAgain']) {
+  must<HTMLButtonElement>(`#${id}`).addEventListener('click', () => {
+    withMotion(id, beginLeveling);
+  });
+}
+
 must<HTMLButtonElement>('#btnReset').addEventListener('click', () => {
   resetAll();
 });
@@ -681,6 +709,7 @@ elBtnStop.addEventListener('click', () => {
 });
 
 elFill.addEventListener('input', () => {
+  renderBudget.invalidate();
   preferences.fill = Number(elFill.value);
   if (mode !== 'running') cup.setFill(fillRatio());
   syncPreferences();
@@ -691,10 +720,10 @@ window.addEventListener('resize', resize);
 
 resize();
 syncPreferences();
+must<HTMLElement>('#appVersion').textContent = `v${__APP_VERSION__}`;
 void selectRenderMode();
 elFillLabel.textContent = `${Math.round(Number(elFill.value))}%`;
-updateTitleCalibration();
-setState(calibration ? '준비 완료' : '대기');
+setState('대기');
 showCard('intro');
 requestAnimationFrame(frame);
 
@@ -702,17 +731,13 @@ requestAnimationFrame(frame);
 
 if (import.meta.env.DEV && params.has('card')) {
   const c = params.get('card');
-  if (c === 'level' || c === 'ready' || c === 'result' || c === 'intro') {
+  if (c === 'level' || c === 'result' || c === 'intro') {
     showCard(c);
     if (c === 'level') {
       elProgress.style.width = '62%';
       elStability.textContent = '94%';
       elCountdown.textContent = '0.6s';
-      drawLevelDial(lctx, 140, 3.4, 0.94);
-    } else if (c === 'ready') {
-      drawLevelDial(rctx, 140, 0.6, 0.97);
-      elReadyTilt.textContent = '0.6°';
-      elReadyG.textContent = '9.81';
+      drawLevelDial(lctx, 140, 0.94);
     } else if (c === 'result') {
       must<HTMLElement>('#resSpills').textContent = '3';
       must<HTMLElement>('#resTime').textContent = '12:40';

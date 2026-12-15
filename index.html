@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#0b0d12" />
     <title>버추얼 종이컵 — 물을 넘치지 않게</title>
@@ -13,7 +13,7 @@
   <body>
     <main id="app">
       <canvas id="scene"></canvas>
-      <canvas id="scene3d" tabindex="0" aria-label="기울기에 반응하는 3D 종이컵과 물" aria-describedby="cameraHint" hidden></canvas>
+      <canvas id="scene3d" inert aria-label="기울기에 반응하는 3D 종이컵과 물" aria-describedby="cameraHint" hidden></canvas>
 
       <button id="btnSettings" class="settings-trigger" type="button" aria-haspopup="dialog" aria-controls="settingsDialog">
         <span aria-hidden="true">⚙</span> 설정
@@ -38,19 +38,16 @@
               </label>
               <p class="setting-hint">화면이 느리면 가볍게를 선택하세요.</p>
             </div>
-            <label class="setting-toggle"><span>기울기 표시<small>화면 한쪽에 기울기 게이지를 표시합니다.</small></span><input id="showGauge" type="checkbox" role="switch" checked /></label>
-          </section>
-          <section id="cameraOptions" class="settings-section" aria-labelledby="cameraTitle" hidden>
-            <h3 id="cameraTitle">시점</h3>
-            <label class="setting-toggle"><span>시점 고정<small>켜면 드래그해도 시점이 움직이지 않습니다.</small></span><input id="cameraLock" type="checkbox" role="switch" /></label>
-            <p id="cameraHint" class="setting-hint">드래그 또는 아래 버튼으로 시점을 돌리고, 두 손가락이나 휠로 확대합니다.</p>
-            <div class="camera-buttons" role="group" aria-label="시점 방향">
-              <button type="button" data-camera="left" aria-label="시점을 왼쪽으로">← 왼쪽</button>
-              <button type="button" data-camera="right" aria-label="시점을 오른쪽으로">오른쪽 →</button>
-              <button type="button" data-camera="up" aria-label="시점을 위에서 보기">위에서 ↗</button>
-              <button type="button" data-camera="down" aria-label="시점을 낮춰 보기">낮게 ↘</button>
+            <label class="setting-field" for="frameLimit"><span>프레임 제한</span>
+              <select id="frameLimit"><option value="30">30fps · 절전</option><option value="60">60fps · 기본</option><option value="0">제한 없음</option></select>
+            </label>
+            <p class="setting-hint">발열이나 배터리가 신경 쓰이면 30fps를 선택하세요.</p>
+            <div id="cameraOptions" hidden>
+              <label class="setting-toggle"><span>시점 고정<small id="cameraHint">켜면 드래그해도 시점이 움직이지 않습니다.</small></span><input id="cameraLock" type="checkbox" role="switch" /></label>
+              <button id="btnResetView" class="setting-button" type="button">시점 초기화</button>
             </div>
-            <button id="btnResetView" class="setting-button" type="button">시점 초기화</button>
+            <label class="setting-toggle"><span>기울기 표시<small>화면 한쪽에 기울기 게이지를 표시합니다.</small></span><input id="showGauge" type="checkbox" role="switch" checked /></label>
+            <label class="setting-toggle"><span>FPS 표시<small>측정 화면 상단에 현재 초당 프레임 수를 표시합니다.</small></span><input id="showFps" type="checkbox" role="switch" /></label>
           </section>
           <section class="settings-section" aria-labelledby="waterTitle">
             <h3 id="waterTitle" tabindex="-1">다음 측정의 물</h3>
@@ -67,17 +64,20 @@
             <button id="btnTestSound" class="setting-button" type="button">소리 확인</button>
             <label class="setting-toggle"><span>진동<small id="vibrationHint">물이 넘칠 때 진동으로 알려줍니다.</small></span><input id="vibration" type="checkbox" role="switch" aria-describedby="vibrationHint" checked /></label>
           </section>
-          <details class="settings-help"><summary>조작 도움말</summary><p>센서 없이 체험할 때는 방향키로 물을 기울이고, 스페이스 키로 가운데로 돌립니다. 2D에서는 컵 위의 마우스 움직임에도 반응합니다. 3D에서 드래그는 시점을 돌리고, 두 손가락과 휠은 확대·축소합니다.</p></details>
+          <details class="settings-help"><summary>조작 도움말</summary><p>정차한 상태에서 시작하면 현재 자세를 기준으로 잡고, 휴대폰의 움직임에 따라 물이 출렁입니다. 센서 없이 체험할 때는 방향키로 물을 기울이고, 스페이스 키로 가운데로 돌립니다. 2D에서는 컵 위의 마우스 움직임에도 반응합니다. 3D에서 드래그는 시점을 돌리고, 두 손가락과 휠은 확대·축소합니다.</p></details>
           <button id="btnResetPreferences" class="text-button" type="button">화면·알림 기본값 복원</button>
           <p id="settingsSaveStatus" class="setting-hint" role="status">이 브라우저에 자동 저장됩니다.</p>
         </div>
         <footer class="settings-footer"><button id="btnDoneSettings" class="btn btn--primary" type="button">완료</button></footer>
       </dialog>
 
-      <header class="hud">
-        <div class="chip">
-          <span class="dot" id="dot"></span>
-          <span id="state">대기</span>
+      <header class="hud" aria-hidden="true">
+        <div class="hud-left">
+          <div class="chip">
+            <span class="dot" id="dot"></span>
+            <span id="state" tabindex="-1">대기</span>
+          </div>
+          <span id="fpsBadge" class="fps-badge" hidden>-- fps</span>
         </div>
         <div class="stats">
           <div class="stat">
@@ -98,7 +98,7 @@
       <canvas id="gauge" width="88" height="88"></canvas>
 
       <footer class="bar">
-        <button class="water-shortcut" type="button" data-open-water aria-haspopup="dialog" aria-controls="settingsDialog">
+        <button class="water-shortcut" type="button" data-open-water aria-haspopup="dialog" aria-controls="settingsDialog" hidden>
           <span>물 설정</span><strong data-water-summary>72% · 높이 유지</strong>
         </button>
         <div class="actions">
@@ -110,25 +110,24 @@
         <div class="card title-card" id="cardIntro">
           <div class="title-art"><img src="/src/assets/title.png" alt="차 안의 컵 홀더에 놓인 물이 담긴 종이컵" /></div>
           <div class="title-content">
-            <p class="eyebrow">두부배달 훈련 시뮬레이터</p>
-            <h1>버추얼 종이컵</h1>
-            <p class="sub">흔들리지 않게, 한 방울씩.<br />휴대폰의 움직임에 따라 컵 안의 물이 출렁입니다.</p>
-            <div class="safety-card"><span aria-hidden="true">⚠</span><div><strong>주행 중에는 화면을 보거나 조작하지 마세요.</strong><p>화면을 확인하거나 조작할 때는 안전한 곳에 정차하세요.</p></div></div>
+            <p class="eyebrow">한 방울도 흘리지 않기</p>
+            <h1 id="introTitle" tabindex="-1">버추얼 종이컵</h1>
+            <p class="sub">휴대폰을 움직이면 컵 안의 물이 출렁입니다.</p>
+            <div class="safety-card"><span aria-hidden="true">⚠</span><div><strong>주행 중에는 화면을 보거나 조작하지 마세요.</strong><p>운전석에서 화면이 보이지 않게 거치하세요. 화면을 확인하거나 조작할 때는 안전한 곳에 정차하세요.</p></div></div>
             <button id="btnTitleStart" class="btn btn--primary" type="button">시작</button>
             <div class="title-actions">
-              <button id="btnTitleSettings" class="btn btn--ghost" type="button">옵션</button>
-              <button id="btnLevel" class="btn btn--ghost" type="button">기준 잡기</button>
+              <button id="btnTitleSettings" class="btn btn--ghost" type="button">설정</button>
             </div>
-            <p class="title-hint" id="titleHint" role="status">측정하기 전에 정차 상태에서 기준을 잡아 주세요.</p>
-            <p class="hint" id="notice" role="status"></p>
+            <p class="title-hint">정차한 상태에서 시작하세요. 매번 현재 자세를 기준으로 잡습니다.</p>
+            <p class="hint" id="notice" data-motion-status role="status"></p>
+            <p id="appVersion" class="title-version">v0.1.1</p>
           </div>
         </div>
 
         <div class="card" id="cardLevel" hidden>
-          <p class="eyebrow">기준 설정</p>
-          <h2>수평 유지</h2>
-          <p class="sub">
-            차를 세운 채로 폰을 건드리지 마세요. 지금 자세가 컵의 기준이 됩니다.
+          <h2 id="levelTitle" tabindex="-1" aria-describedby="levelInstructions">기준을 잡고 있습니다</h2>
+          <p class="sub" id="levelInstructions">
+            측정이 시작될 때까지 휴대폰을 움직이지 마세요.
           </p>
           <div class="levelBox">
             <canvas id="levelDial" width="140" height="140"></canvas>
@@ -145,33 +144,9 @@
           <p class="hint" id="levelHint">측정 중…</p>
         </div>
 
-        <div class="card" id="cardReady" hidden>
-          <p class="eyebrow">준비 완료</p>
-          <h2>기준이 잡혔습니다</h2>
-          <p class="sub">
-            이제 이 자세가 물이 편평한 상태입니다. 출발한 뒤 변화만 측정합니다.
-          </p>
-          <div class="levelBox">
-            <canvas id="readyDial" width="140" height="140"></canvas>
-            <div class="levelMeta">
-              <div class="levelMeta__row">
-                <span>현재 기울기</span><strong id="readyTilt">0.0°</strong>
-              </div>
-              <div class="levelMeta__row">
-                <span>중력 크기</span><strong id="readyG">9.81</strong>
-              </div>
-            </div>
-          </div>
-          <p id="readySaveStatus" class="hint" role="status"></p>
-          <div class="ready-settings"><span data-water-summary>72% · 높이 유지</span><button type="button" data-open-water aria-haspopup="dialog" aria-controls="settingsDialog">물 설정 변경</button></div>
-          <button id="btnStart" class="btn btn--primary" type="button">시작</button>
-          <button id="btnRelevel" class="btn btn--ghost" type="button">기준 다시 잡기</button>
-          <button id="btnReadyHome" class="btn btn--ghost" type="button">타이틀로 돌아가기</button>
-        </div>
-
         <div class="card" id="cardResult" hidden>
           <p class="eyebrow">주행 종료</p>
-          <h2>기록</h2>
+          <h2 id="resultTitle" tabindex="-1">기록</h2>
           <div class="resultGrid">
             <div class="resultGrid__cell">
               <span>넘침</span><strong id="resSpills">0</strong>
@@ -180,14 +155,14 @@
               <span>주행 시간</span><strong id="resTime">0:00</strong>
             </div>
             <div class="resultGrid__cell">
-              <span>최대 기울기</span><strong id="resMaxTilt">0.0°</strong>
+              <span>각도 변화량</span><strong id="resMaxTilt">0.0°</strong>
             </div>
             <div class="resultGrid__cell">
               <span>누적 넘침량</span><strong id="resSpilled">0컵</strong>
             </div>
           </div>
           <button id="btnAgain" class="btn btn--primary" type="button">다시 시작</button>
-          <button id="btnRelevel2" class="btn btn--ghost" type="button">기준 다시 잡기</button>
+          <p class="hint" data-motion-status role="status"></p>
           <button id="btnReset" class="btn btn--ghost" type="button">타이틀로</button>
         </div>
       </section>

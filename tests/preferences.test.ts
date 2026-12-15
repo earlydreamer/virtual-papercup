@@ -36,7 +36,7 @@ test('화면·알림 기본값 복원은 다음 측정의 물 설정을 보존�
 
 test('선명도는 해상도 상한을 적용하며 잘못된 화면 배율도 처리한다', () => {
   assert.equal(qualityPixelRatio('economy', 3), 1);
-  assert.equal(qualityPixelRatio('balanced', 3), 1.75);
+  assert.equal(qualityPixelRatio('balanced', 3), 1.4);
   assert.equal(qualityPixelRatio('high', 3), 2);
   assert.equal(qualityPixelRatio('high', 1), 1);
   assert.equal(qualityPixelRatio('high', NaN), 1);
@@ -47,4 +47,18 @@ test('물 높이 유지는 기본으로 켜지고 저장된 선택은 그대로 
   assert.equal(loadPreferences({ getItem: key => key === PREFERENCES_KEY ? '{"keepFill":false}' : null }).keepFill, false);
   assert.equal(loadPreferences({ getItem: key => key === PREFERENCES_KEY ? '{"keepFill":true}' : null }).keepFill, true);
   assert.equal(loadPreferences({ getItem: key => key === PREFERENCES_KEY ? '{"renderMode":"2d"}' : null }).keepFill, true);
+});
+
+test('프레임 제한은 30·60·0만 허용하며 기본값은 60이다', () => {
+  assert.equal(DEFAULT_PREFERENCES.frameLimit, 60);
+  assert.equal(DEFAULT_PREFERENCES.showFps, false);
+  assert.equal(parsePreferences({ frameLimit: 30, showFps: true }).frameLimit, 30);
+  assert.equal(parsePreferences({ frameLimit: 30, showFps: true }).showFps, true);
+  assert.equal(parsePreferences({ frameLimit: 60 }).frameLimit, 60);
+  assert.equal(parsePreferences({ frameLimit: 0 }).frameLimit, 0);
+  assert.equal(parsePreferences({ frameLimit: 120, showFps: 'true' }).frameLimit, 60);
+  assert.equal(parsePreferences({ frameLimit: 120, showFps: 'true' }).showFps, false);
+  assert.equal(parsePreferences({ frameLimit: '30' }).frameLimit, 60);
+  assert.equal(resetPresentation({ ...DEFAULT_PREFERENCES, frameLimit: 30, showFps: true }).frameLimit, 60);
+  assert.equal(resetPresentation({ ...DEFAULT_PREFERENCES, frameLimit: 30, showFps: true }).showFps, false);
 });

@@ -12,8 +12,8 @@ import { qualityPixelRatio } from './preferences.ts';
 import type { Quality } from './preferences.ts';
 
 const TAU = Math.PI * 2;
-const RINGS = 22;
-const SEGMENTS = 80;
+const RINGS = 14;
+const SEGMENTS = 56;
 const STREAMS = 40;
 const STEPS = 28;
 const SIDES = 7;
@@ -30,13 +30,17 @@ export class CupRenderer3D {
   private readonly cupGroup = new THREE.Group();
   private readonly waterGeometry = new THREE.BufferGeometry();
   private readonly waterPositions = new Float32Array((RINGS + 1) * (SEGMENTS + 1) * 3);
+  private readonly segCos = new Float32Array(SEGMENTS + 1);
+  private readonly segSin = new Float32Array(SEGMENTS + 1);
   private readonly streams: THREE.Mesh[] = [];
   private readonly sheetGeometry = new THREE.BufferGeometry();
+  private readonly sheet: THREE.Mesh;
   private readonly sheetPositions = new Float32Array((STREAMS + 1) * (STEPS + 1) * 3);
   private readonly sheetColors = new Float32Array((STREAMS + 1) * (STEPS + 1) * 4);
   private readonly head = new Float32Array(STREAMS);
   private readonly rise = new Float32Array(STREAMS);
   private readonly runoff = Array.from({ length: STREAMS }, () => new Float32Array(STEPS + 1));
+  private readonly runoffActive = new Uint8Array(STREAMS);
   private readonly flow = new Float32Array(STREAMS);
   private readonly smoothFlow = new Float32Array(STREAMS);
   private readonly runoffBeads: THREE.InstancedMesh;
@@ -50,39 +54,29 @@ export class CupRenderer3D {
   private dropCursor = 0;
   private emission = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, onViewChange: () => void = () => {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.4));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.9;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.transmissionResolutionScale = 0.6;
+    this.renderer.transmissionResolutionScale = 0.4;
     this.scene.background = new THREE.Color('#111a21');
     // 안개는 원경 바닥에만 적용하고 컵과 물의 재질에서는 제외합니다.
     this.scene.fog = new THREE.Fog('#111a21', 13, 30);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
-    this.environment = pmrem.fromScene(room, 0.04);
+    this.environment = pmrem.fromScene(room, 0.08);
     this.scene.environment = this.environment.texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.42;
     room.dispose();
     pmrem.dispose();
 
-    this.scene.add(new THREE.HemisphereLight('#d8edff', '#6e5d43', 0.9));
-    const key = new THREE.DirectionalLight('#fff1d8', 2.6);
-    key.position.set(-3, 7, 4);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.left = -4;
-    key.shadow.camera.right = 4;
-    key.shadow.camera.top = 4;
-    key.shadow.camera.bottom = -4;
-    key.shadow.normalBias = 0.025;
-    key.shadow.bias = -0.0003;
+    this.scene.add(new THREE.HemisphereLight('#d8edff', '#6e5d43', 0.85));
+    const key = new THREE.DirectionalLight('#fff1d8', 2.1);
+    key.position.set(-3.5, 8.5, 3.2);
     this.scene.add(key);
-    const fill = new THREE.DirectionalLight('#91cfff', 1.1);
+    const fill = new THREE.DirectionalLight('#91cfff', 1.0);
     fill.position.set(3, 4, -5);
     this.scene.add(fill);
 
@@ -90,13 +84,18 @@ export class CupRenderer3D {
       new THREE.MeshStandardMaterial({ color: '#15232a', roughness: 0.66, metalness: 0.12 }));
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = FLOOR;
-    floor.receiveShadow = true;
     this.scene.add(floor);
+    this.makeFloorShadow();
     this.scene.add(this.cupGroup);
     // 컵은 고정하고 센서 입력은 수면·넘침 계산에만 반영합니다.
     this.cupGroup.position.y = FLOOR + 1 + 0.02;
     this.makeCup();
 
+    for (let s = 0; s <= SEGMENTS; s++) {
+      const angle = s / SEGMENTS * TAU;
+      this.segCos[s] = Math.cos(angle);
+      this.segSin[s] = Math.sin(angle);
+    }
     const indices: number[] = [];
     for (let r = 0; r < RINGS; r++) {
       for (let s = 0; s < SEGMENTS; s++) {
@@ -107,11 +106,12 @@ export class CupRenderer3D {
     }
     this.waterGeometry.setAttribute('position', new THREE.BufferAttribute(this.waterPositions, 3).setUsage(THREE.DynamicDrawUsage));
     this.waterGeometry.setIndex(indices);
+    // 이중 정반사(clearcoat)와 과한 환경맵 반사를 억제해 카메라 각도에 따른 수면 백화를 막습니다.
     const water = new THREE.MeshPhysicalMaterial({
-      color: '#d7e9eb', roughness: 0.035, metalness: 0, transmission: 0.94,
-      thickness: 0.7, ior: 1.333, clearcoat: 1, clearcoatRoughness: 0.04,
-      attenuationColor: new THREE.Color('#3e9ba8'), attenuationDistance: 1.6,
-      side: THREE.DoubleSide, envMapIntensity: 1.25, fog: false,
+      color: '#cbe3e8', roughness: 0.11, metalness: 0, transmission: 0.86,
+      thickness: 0.9, ior: 1.333, specularIntensity: 0.55,
+      attenuationColor: new THREE.Color('#2d8b9b'), attenuationDistance: 1.15,
+      side: THREE.DoubleSide, envMapIntensity: 0.45, fog: false,
     });
     const surface = new THREE.Mesh(this.waterGeometry, water);
     surface.frustumCulled = false;
@@ -133,15 +133,28 @@ export class CupRenderer3D {
       }
     }
     this.sheetGeometry.setIndex(sheetIndices);
+    // 흐르지 않는 구간은 이후 정점 갱신을 생략할 수 있게 외벽을 한 번 채웁니다.
+    for (let i = 0; i <= STREAMS; i++) {
+      const angle = i / STREAMS * TAU;
+      for (let j = 0; j <= STEPS; j++) {
+        const profile = runoffProfile(j / STEPS);
+        const index = i * (STEPS + 1) + j;
+        this.sheetPositions[index * 3] = Math.cos(angle) * profile.radius;
+        this.sheetPositions[index * 3 + 1] = profile.height + this.cupGroup.position.y;
+        this.sheetPositions[index * 3 + 2] = Math.sin(angle) * profile.radius;
+        this.sheetColors.set([0.86, 0.95, 1, 0], index * 4);
+      }
+    }
     const sheetMaterial = streamMaterial.clone();
     sheetMaterial.color.set('#78979c');
     sheetMaterial.opacity = 0.36;
     sheetMaterial.roughness = 0.16;
     sheetMaterial.vertexColors = true;
     sheetMaterial.depthWrite = false;
-    const sheet = new THREE.Mesh(this.sheetGeometry, sheetMaterial);
-    sheet.frustumCulled = false;
-    this.scene.add(sheet);
+    this.sheet = new THREE.Mesh(this.sheetGeometry, sheetMaterial);
+    this.sheet.frustumCulled = false;
+    this.sheet.visible = false;
+    this.scene.add(this.sheet);
     this.pour = new PourRenderer(this.scene);
     for (let i = 0; i < STREAMS; i++) {
       const geometry = new THREE.BufferGeometry();
@@ -164,6 +177,8 @@ export class CupRenderer3D {
     this.runoffBeads = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5), streamMaterial, STREAMS * 2);
     this.runoffBeads.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.runoffBeads.frustumCulled = false;
+    this.runoffBeads.count = 0;
+    this.runoffBeads.visible = false;
     this.scene.add(this.runoffBeads);
 
     this.controls = new OrbitControls(this.camera, canvas);
@@ -173,10 +188,64 @@ export class CupRenderer3D {
     this.controls.zoomSpeed = 0.8;
     this.controls.touches.TWO = THREE.TOUCH.DOLLY_PAN;
     this.controls.enableDamping = false;
+    this.controls.addEventListener('change', onViewChange);
     this.controls.rotateSpeed = 0.6;
     this.controls.minPolarAngle = 0.12;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.08;
     this.controls.cursorStyle = 'grab';
+
+    this.precompileShaders();
+  }
+
+  /** 첫 넘침 순간의 셰이더 컴파일 멈춤을 없애기 위해 초기화 시점에 파이프라인을 컴파일합니다. */
+  private precompileShaders(): void {
+    const stream0 = this.streams[0]!;
+    const prevSheet = this.sheet.visible;
+    const prevStream = stream0.visible;
+    const prevBeads = this.runoffBeads.visible;
+    const prevBeadCount = this.runoffBeads.count;
+    this.sheet.visible = true;
+    stream0.visible = true;
+    this.runoffBeads.visible = true;
+    this.runoffBeads.count = 1;
+    try {
+      this.pour.withShadersVisible(() => {
+        this.renderer.compile(this.scene, this.camera);
+      });
+    } finally {
+      this.sheet.visible = prevSheet;
+      stream0.visible = prevStream;
+      this.runoffBeads.visible = prevBeads;
+      this.runoffBeads.count = prevBeadCount;
+    }
+  }
+
+  /** 컵과 조명이 고정되어 있으므로 동적 shadowMap 대신 정적 바닥 그림자 1장을 사용합니다. */
+  private makeFloorShadow(): void {
+    const texCanvas = document.createElement('canvas');
+    texCanvas.width = 128;
+    texCanvas.height = 128;
+    const g = texCanvas.getContext('2d');
+    if (g) {
+      const grad = g.createRadialGradient(64, 64, 10, 64, 64, 62);
+      grad.addColorStop(0, 'rgba(3, 7, 10, 0.54)');
+      grad.addColorStop(0.55, 'rgba(3, 7, 10, 0.34)');
+      grad.addColorStop(1, 'rgba(3, 7, 10, 0)');
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 128, 128);
+    }
+    const texture = new THREE.CanvasTexture(texCanvas);
+    const mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, fog: false });
+    const cast = new THREE.Mesh(new THREE.PlaneGeometry(3.15, 2.75), mat);
+    cast.rotation.x = -Math.PI / 2;
+    cast.rotation.z = Math.atan2(3.2, 3.5);
+    cast.position.set(0.46, FLOOR + 0.003, -0.36);
+    this.scene.add(cast);
+
+    const contact = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.75), mat);
+    contact.rotation.x = -Math.PI / 2;
+    contact.position.set(0, FLOOR + 0.004, 0);
+    this.scene.add(contact);
   }
 
   private makeCup(): void {
@@ -186,14 +255,11 @@ export class CupRenderer3D {
       [0.975, 1.01], [0.955, 0.97], [0.695, -0.93], [0, -0.93],
     ].map(([r, y]) => new THREE.Vector2(r!, y!));
     const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 96), paper);
-    body.castShadow = true;
-    body.receiveShadow = true;
     this.cupGroup.add(body);
     const rim = new THREE.Mesh(new THREE.TorusGeometry(0.985, 0.044, 12, 96),
       new THREE.MeshStandardMaterial({ color: '#fffaed', roughness: 0.58, fog: false }));
     rim.rotation.x = Math.PI / 2;
     rim.position.y = 1;
-    rim.castShadow = true;
     this.cupGroup.add(rim);
     const foot = new THREE.Mesh(new THREE.TorusGeometry(0.715, 0.023, 8, 80), paper);
     foot.rotation.x = Math.PI / 2;
@@ -235,7 +301,7 @@ export class CupRenderer3D {
 
   setQuality(quality: Quality): void {
     this.renderer.setPixelRatio(qualityPixelRatio(quality, window.devicePixelRatio || 1));
-    this.renderer.transmissionResolutionScale = quality === 'economy' ? 0.4 : quality === 'high' ? 0.85 : 0.6;
+    this.renderer.transmissionResolutionScale = quality === 'economy' ? 0.3 : quality === 'high' ? 0.85 : 0.4;
   }
 
   setCameraLocked(locked: boolean): void {
@@ -259,25 +325,31 @@ export class CupRenderer3D {
       this.pour.reset();
       this.lastSpilled = cup.spilledVolume;
       for (const column of this.runoff) column.fill(0);
+      this.runoffActive.fill(0);
       this.lastCup = cup;
     }
-    for (let r = 0; r <= RINGS; r++) {
+    const centerLevel = Math.max(-0.925, Math.min(0.994, sampleWaterLevel(cup, 0, 0)));
+    for (let s = 0; s <= SEGMENTS; s++) {
+      const idx = s * 3;
+      this.waterPositions[idx] = 0;
+      this.waterPositions[idx + 1] = centerLevel;
+      this.waterPositions[idx + 2] = 0;
+    }
+    for (let r = 1; r <= RINGS; r++) {
       const fraction = r / RINGS;
+      const rippleFade = 0.002 * (1 - fraction * fraction);
       for (let s = 0; s <= SEGMENTS; s++) {
-        const angle = s / SEGMENTS * TAU;
-        const cos = Math.cos(angle);
-        const sin = Math.sin(angle);
+        const cos = this.segCos[s]!;
+        const sin = this.segSin[s]!;
         let level = sampleWaterLevel(cup, cos * fraction, sin * fraction);
-        let radius = 0;
         // 원뿔 모양의 내벽과 높이장의 교점에 수면을 맞춥니다.
-        for (let k = 0; k < 3; k++) {
-          radius = (0.695 + (level + 0.93) / 1.90 * 0.26) * fraction;
-          level = sampleWaterLevel(cup, cos * radius, sin * radius);
-        }
+        let radius = (0.695 + (level + 0.93) / 1.90 * 0.26) * fraction;
+        level = sampleWaterLevel(cup, cos * radius, sin * radius);
+        radius = (0.695 + (level + 0.93) / 1.90 * 0.26) * fraction;
         const idx = (r * (SEGMENTS + 1) + s) * 3;
         this.waterPositions[idx] = cos * radius;
         const ripple = Math.sin(cos * radius * 24 + now / 650) * Math.sin(sin * radius * 19 - now / 730)
-          * 0.002 * (1 - fraction * fraction);
+          * rippleFade;
         this.waterPositions[idx + 1] = Math.max(-0.925, Math.min(0.994, level + ripple));
         this.waterPositions[idx + 2] = sin * radius;
       }
@@ -296,17 +368,37 @@ export class CupRenderer3D {
     const emit = this.emission >= 1;
     if (emit) this.emission %= 1;
 
+    let sheetVisible = false;
+    let beadCount = 0;
     for (let i = 0; i < STREAMS; i++) {
       const flow = this.smoothFlow[i]! + (this.flow[i]! - this.smoothFlow[i]!) * Math.min(1, dt * 18);
       this.smoothFlow[i] = flow;
       const mesh = this.streams[i]!;
+      if (flow < 0.0005 && !this.runoffActive[i]) {
+        mesh.visible = false;
+        continue;
+      }
       const column = this.runoff[i]!;
       const angle = i / STREAMS * TAU;
       const cos = Math.cos(angle);
       const sin = Math.sin(angle);
       const flight = spillFlight(tilt, angle, this.head[i]!, this.rise[i]!);
       advanceRunoff(column, flow * (1 - flight.detached), dt);
-      mesh.visible = column.some(value => value > 0.015);
+      let maxCol = 0;
+      for (let j = 0; j <= STEPS; j++) {
+        const v = column[j]!;
+        if (v > maxCol) maxCol = v;
+      }
+      mesh.visible = maxCol > 0.015;
+      if (maxCol <= 0.004) {
+        if (this.runoffActive[i]) {
+          for (let j = 0; j <= STEPS; j++) this.sheetColors[(i * (STEPS + 1) + j) * 4 + 3] = 0;
+          this.runoffActive[i] = 0;
+        }
+        continue;
+      }
+      this.runoffActive[i] = 1;
+      sheetVisible = true;
       const positions = mesh.geometry.attributes.position as THREE.BufferAttribute;
       for (let j = 0; j <= STEPS; j++) {
         const p = j / STEPS;
@@ -337,7 +429,7 @@ export class CupRenderer3D {
         // 가는 물길이 종이 표면에서 뜨지 않도록 단면의 두께를 줄입니다.
         const sideX = -streamSin;
         const sideZ = streamCos;
-        for (let k = 0; k < SIDES; k++) {
+        for (let k = 0; mesh.visible && k < SIDES; k++) {
           const a = k / SIDES * TAU;
           const u = Math.cos(a) * width;
           const v = Math.sin(a) * Math.min(width * 0.3, 0.004);
@@ -345,8 +437,10 @@ export class CupRenderer3D {
             y, z + sideZ * u + streamSin * v);
         }
       }
-      positions.needsUpdate = true;
-      if (mesh.visible) mesh.geometry.computeVertexNormals();
+      if (mesh.visible) {
+        positions.needsUpdate = true;
+        mesh.geometry.computeVertexNormals();
+      }
       for (let bead = 0; bead < 2; bead++) {
         const p = (now / 1100 + i * 0.618 + bead * 0.5) % 1;
         const beadFlow = column[Math.floor(p * STEPS)]!;
@@ -354,12 +448,13 @@ export class CupRenderer3D {
         const trail = runoffTrail(i, p, now, STREAMS);
         const size = THREE.MathUtils.smoothstep(beadFlow, 0.01, 0.14)
           * Math.min(1, trail.width * 3) * (0.012 + 0.005 * Math.sin(i * 3.7));
+        if (size <= 0) continue;
         this.dummy.position.set(Math.cos(trail.angle) * (profile.radius + 0.004), profile.height + this.cupGroup.position.y,
           Math.sin(trail.angle) * (profile.radius + 0.004));
         this.dummy.rotation.set(0, -trail.angle, 0);
         this.dummy.scale.set(size * 0.5, size * 2.5, size);
         this.dummy.updateMatrix();
-        this.runoffBeads.setMatrixAt(i * 2 + bead, this.dummy.matrix);
+        this.runoffBeads.setMatrixAt(beadCount++, this.dummy.matrix);
       }
       const bottomFlow = column[STEPS]!;
       if (emit && bottomFlow > 0.02 && (i + this.dropCursor) % 3 === 0) {
@@ -372,12 +467,17 @@ export class CupRenderer3D {
           0.005 + Math.min(bottomFlow, 1) * 0.007);
       }
     }
-    this.sheetPositions.copyWithin(STREAMS * (STEPS + 1) * 3, 0, (STEPS + 1) * 3);
-    this.sheetColors.copyWithin(STREAMS * (STEPS + 1) * 4, 0, (STEPS + 1) * 4);
-    this.sheetGeometry.attributes.position!.needsUpdate = true;
-    this.sheetGeometry.attributes.color!.needsUpdate = true;
-    this.sheetGeometry.computeVertexNormals();
-    this.runoffBeads.instanceMatrix.needsUpdate = true;
+    this.sheet.visible = sheetVisible;
+    if (sheetVisible) {
+      this.sheetPositions.copyWithin(STREAMS * (STEPS + 1) * 3, 0, (STEPS + 1) * 3);
+      this.sheetColors.copyWithin(STREAMS * (STEPS + 1) * 4, 0, (STEPS + 1) * 4);
+      this.sheetGeometry.attributes.position!.needsUpdate = true;
+      this.sheetGeometry.attributes.color!.needsUpdate = true;
+      this.sheetGeometry.computeVertexNormals();
+    }
+    this.runoffBeads.count = beadCount;
+    this.runoffBeads.visible = beadCount > 0;
+    if (beadCount > 0) this.runoffBeads.instanceMatrix.needsUpdate = true;
     this.pour.draw(dt, this.renderer.domElement.height);
     this.renderer.render(this.scene, this.camera);
   }
@@ -391,7 +491,7 @@ export class CupRenderer3D {
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
     });
     for (const material of materials) {
-      if (material instanceof THREE.MeshStandardMaterial) material.map?.dispose();
+      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
       material.dispose();
     }
     this.environment.dispose();
