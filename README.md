@@ -65,9 +65,9 @@ npm run dev
 
 ## Android 앱
 
-Android 7.0(API 24) 이상 기기용 APK를 [GitHub Releases](https://github.com/earlydreamer/virtual-papercup/releases)에서 내려받을 수 있습니다. 현재 공개 버전은 `v0.1.1 (build 1)`이며, 패키지는 오프라인 로컬 환경에서 동작하고 `INTERNET` 권한과 자동 백업을 사용하지 않습니다.
+Android 7.0(API 24) 이상 기기용 APK를 [GitHub Releases](https://github.com/earlydreamer/virtual-papercup/releases)에서 내려받을 수 있습니다. 현재 공개 버전은 `v0.2.0 (build 2)`이며, 패키지는 오프라인 로컬 환경에서 동작하고 `INTERNET` 권한과 자동 백업을 사용하지 않습니다.
 
-1. 릴리스 페이지에서 `virtual-papercup-android-0.1.1-1.apk`와 `SHA256SUMS.txt`를 내려받습니다.
+1. 릴리스 페이지에서 `virtual-papercup-android-0.2.0-2.apk`와 `SHA256SUMS.txt`를 내려받습니다.
 2. 설치 전에 `SHA256SUMS.txt`와 파일 SHA-256 해시가 일치하는지 확인하고, 첫 설치 시 서명 인증서 SHA-256 지문 `29ba39bd5ddf5a36013ba48c129e3ea7fb8b7588b02ec59827f17cec647ff9c7`을 확인합니다.
 
 Android·iOS 네이티브 셸과 앱 서명 설정은 비공개 모바일 저장소에서 관리하며, 공용 웹과 물리 계산 코드는 이 저장소의 소스를 사용합니다.
