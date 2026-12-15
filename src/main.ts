@@ -323,11 +323,14 @@ must<HTMLButtonElement>('#btnTestSound').addEventListener('click', () => {
 });
 elKeepFill.addEventListener('change', () => {
   preferences.keepFill = elKeepFill.checked;
+  cup.setKeepFill(preferences.keepFill);
+  renderBudget.invalidate();
   syncPreferences();
   persistPreferences();
 });
 must<HTMLButtonElement>('#btnApplyFill').addEventListener('click', () => {
   renderBudget.invalidate();
+  cup.setKeepFill(preferences.keepFill);
   cup.setFill(fillRatio());
   elWater.textContent = `${Math.round(cup.fill * 100)}%`;
   must<HTMLElement>('#applyFillStatus').textContent = `현재 물 높이를 ${preferences.fill}%로 바꿨습니다. 넘침 기록은 이어집니다.`;

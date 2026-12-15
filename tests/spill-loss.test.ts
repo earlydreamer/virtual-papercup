@@ -109,3 +109,23 @@ test('손실: setFill 로 다시 채우면 넘침이 재개된다', () => {
   for (let i = 0; i < 200; i++) cup.step({ x: 2.0, y: 0 }, 16.7);
   assert.ok(cup.spills > before, '다시 채우면 넘침이 재개되어야 한다');
 });
+
+test('물 높이 유지: 측정 중 setKeepFill로 유지와 소진 시 종료를 즉시 전환할 수 있다', () => {
+  const cup = new Cup({ fill: 0.72, spillRate: 0.6, keepFill: true });
+  for (let i = 0; i < 60; i++) cup.step({ x: 1.8, y: 0 }, 16.7);
+  assert.equal(cup.keepFill, true);
+  assert.equal(cup.fill, 0.72);
+  assert.equal(cup.drained, false);
+
+  cup.setKeepFill(false);
+  assert.equal(cup.keepFill, false);
+  for (let i = 0; i < 1500; i++) cup.step({ x: 2.0, y: 0 }, 16.7);
+  assert.ok(cup.fill < 0.72, `fill=${cup.fill}`);
+  assert.equal(cup.drained, true);
+
+  cup.setFill(0.6);
+  cup.setKeepFill(true);
+  for (let i = 0; i < 60; i++) cup.step({ x: 1.8, y: 0 }, 16.7);
+  assert.equal(cup.fill, 0.6);
+  assert.equal(cup.drained, false);
+});
