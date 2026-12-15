@@ -84,6 +84,9 @@ export class Cup {
   /** 기준 수면 높이. 1 이면 컵이 가득. setFill 로 바뀐다. */
   #base: number;
 
+  /** 측정 중에도 변경할 수 있는 물 높이 유지 여부. */
+  #keepFill: boolean;
+
   get fill(): number {
     return this.#fill;
   }
@@ -92,9 +95,13 @@ export class Cup {
     return this.#base;
   }
 
+  get keepFill(): boolean {
+    return this.#keepFill;
+  }
+
   /** 물이 거의 다 쏟아졌는지. */
   get drained(): boolean {
-    return !this.cfg.keepFill && this.#fill <= DRAINED_LEVEL;
+    return !this.#keepFill && this.#fill <= DRAINED_LEVEL;
   }
 
   /** 누적 넘침 횟수. */
@@ -124,6 +131,7 @@ export class Cup {
 
     this.#fill = clamp01(this.cfg.fill);
     this.#base = 2 * this.#fill - 1;
+    this.#keepFill = this.cfg.keepFill;
 
     for (let j = 0; j < this.n; j++) {
       for (let i = 0; i < this.n; i++) {
@@ -168,6 +176,12 @@ export class Cup {
     this.spilledVolume = 0;
     this.#fill = clamp01(this.cfg.fill);
     this.#base = 2 * this.#fill - 1;
+    this.#keepFill = this.cfg.keepFill;
+  }
+
+  /** 측정 중에도 물 높이 유지 모드를 전환한다. */
+  setKeepFill(keepFill: boolean): void {
+    this.#keepFill = keepFill;
   }
 
   /**
@@ -257,7 +271,7 @@ export class Cup {
     if (!(spilled > 0)) return;
 
     this.spilledVolume += spilled;
-    if (!this.cfg.keepFill) {
+    if (!this.#keepFill) {
       this.#fill -= spilled;
       this.#base = 2 * this.#fill - 1;
     }
