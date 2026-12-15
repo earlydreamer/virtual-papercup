@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initUiFeedback, pulseElement } from '../src/ui-feedback.ts';
+import { createTransientNotice, initUiFeedback, pulseElement } from '../src/ui-feedback.ts';
 
 type Listener = (event: FakeEvent) => void;
 
@@ -29,6 +29,8 @@ class FakeEl {
   tagName: string;
   className = '';
   disabled = false;
+  hidden = false;
+  textContent = '';
   readonly classList = new FakeClassList();
   readonly style: Record<string, string> = {};
   readonly children: FakeEl[] = [];
@@ -76,6 +78,15 @@ class FakeEl {
     const idx = this.parent.children.indexOf(this);
     if (idx >= 0) this.parent.children.splice(idx, 1);
     this.parent = null;
+  }
+  querySelector(selector: string): FakeEl | null {
+    const cls = selector.startsWith('.') ? selector.slice(1) : selector;
+    for (const child of this.children) {
+      if (child.className === cls) return child;
+      const found = child.querySelector(selector);
+      if (found) return found;
+    }
+    return null;
   }
   querySelectorAll(selector: string): FakeEl[] {
     if (selector === '.tap-ripple') return this.children.filter((c) => c.className === 'tap-ripple');
@@ -258,4 +269,90 @@ test('initUiFeedback는 포인터와 키보드 입력 양식을 추적하고 정
   doc.emit({ type: 'keydown', target: null, key: 'Tab' });
   doc.emit({ type: 'pointerdown', target: null, pointerType: 'touch' });
   assert.equal(doc.documentElement.getAttribute('data-input-modality'), null);
+});
+
+test('createTransientNotice는 유지 시간 후 퇴장 애니메이션을 거쳐 숨겨진다', async () => {
+  const doc = new FakeDoc();
+  const root = new FakeEl(doc, 'div');
+  root.hidden = true;
+  const textEl = new FakeEl(doc, 'span');
+  textEl.className = 'run-toast__text';
+  root.appendChild(textEl);
+
+  const notice = createTransientNotice(root as unknown as HTMLElement, {
+    holdMs: 30,
+    exitMs: 30,
+    reducedMotion: () => false,
+  });
+
+  notice.show('측정을 시작합니다');
+  assert.equal(root.hidden, false);
+  assert.equal(textEl.textContent, '측정을 시작합니다');
+  assert.equal(root.classList.contains('is-entering'), true);
+  assert.equal(root.classList.contains('is-leaving'), false);
+
+  await wait(42);
+  assert.equal(root.hidden, false);
+  assert.equal(root.classList.contains('is-entering'), false);
+  assert.equal(root.classList.contains('is-leaving'), true);
+
+  await wait(45);
+  assert.equal(root.hidden, true);
+  assert.equal(root.classList.contains('is-leaving'), false);
+});
+
+test('createTransientNotice는 hide와 재호출 시 이전 타이머를 취소하고 정리한다', async () => {
+  const doc = new FakeDoc();
+  const root = new FakeEl(doc, 'div');
+  root.hidden = true;
+  const textEl = new FakeEl(doc, 'span');
+  textEl.className = 'run-toast__text';
+  root.appendChild(textEl);
+
+  const notice = createTransientNotice(root as unknown as HTMLElement, {
+    holdMs: 50,
+    exitMs: 30,
+    reducedMotion: () => false,
+  });
+
+  notice.show('첫 안내');
+  await wait(20);
+  notice.show('다시 시작');
+  assert.equal(textEl.textContent, '다시 시작');
+  assert.equal(root.offsetWidthReads, 1);
+
+  await wait(40);
+  // First 50ms timer must be cancelled so notice remains visible until new holdMs expires.
+  assert.equal(root.hidden, false);
+  assert.equal(root.classList.contains('is-entering'), true);
+
+  notice.hide();
+  assert.equal(root.hidden, true);
+  assert.equal(root.classList.contains('is-entering'), false);
+  assert.equal(root.classList.contains('is-leaving'), false);
+
+  await wait(70);
+  assert.equal(root.hidden, true);
+});
+
+test('createTransientNotice는 감소 모션에서 애니메이션 클래스 없이 holdMs 뒤 즉시 숨긴다', async () => {
+  const doc = new FakeDoc();
+  const root = new FakeEl(doc, 'div');
+  root.hidden = true;
+
+  const notice = createTransientNotice(root as unknown as HTMLElement, {
+    holdMs: 30,
+    exitMs: 50,
+    reducedMotion: () => true,
+  });
+
+  notice.show('측정을 시작합니다');
+  assert.equal(root.hidden, false);
+  assert.equal(root.textContent, '측정을 시작합니다');
+  assert.equal(root.classList.contains('is-entering'), false);
+  assert.equal(root.classList.contains('is-leaving'), false);
+
+  await wait(42);
+  assert.equal(root.hidden, true);
+  assert.equal(root.classList.contains('is-leaving'), false);
 });

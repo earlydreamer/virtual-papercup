@@ -13,7 +13,7 @@ import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, resetPresentatio
 import type { FrameLimit, Preferences, Quality, RenderMode, ResolvedTheme, ThemeMode } from './preferences.ts';
 import { RenderBudget } from './render-budget.ts';
 import { createSegmentedControl } from './segmented-control.ts';
-import { initUiFeedback, pulseElement } from './ui-feedback.ts';
+import { createTransientNotice, initUiFeedback, pulseElement } from './ui-feedback.ts';
 
 let preferences: Preferences;
 try { preferences = loadPreferences(localStorage); } catch { preferences = { ...DEFAULT_PREFERENCES }; }
@@ -82,6 +82,7 @@ const elCountdown = must<HTMLElement>('#countdown');
 const elProgress = must<HTMLElement>('#progress');
 const elLevelHint = must<HTMLElement>('#levelHint');
 const elBtnStop = must<HTMLButtonElement>('#btnStop');
+const runToast = createTransientNotice(must<HTMLElement>('#runToast'));
 
 const cards = {
   intro: must<HTMLElement>('#cardIntro'),
@@ -303,6 +304,7 @@ function syncPreferences(): void {
 
 function openSettings(invoker: HTMLElement, section: SettingsSection = 'general'): void {
   if (settingsModal.open || mode === 'leveling') return;
+  runToast.hide();
   settingsReturnFocus = invoker;
   settingsOpenedAt ??= mode === 'running' ? performance.now() : null;
   must<HTMLElement>('#settingsPauseHint').textContent = mode === 'running'
@@ -503,6 +505,7 @@ function fmtClock(ms: number): string {
 
 function beginLeveling(): void {
   if (mode !== 'idle' && mode !== 'stopped') return;
+  runToast.hide();
   levelReturnCard = mode === 'stopped' ? 'result' : 'intro';
   mode = 'leveling';
   levelStart = performance.now();
@@ -568,7 +571,8 @@ function beginRunning(cal: Calibration): void {
   setState('주행 중');
   showCard(null, elState);
   platform.setMeasuring(true);
-  announce('측정을 시작했습니다.');
+  runToast.show('측정을 시작합니다');
+  announce('측정을 시작합니다.');
   if (preferences.sound) { initAudio(); playStart(); }
 }
 
@@ -585,6 +589,7 @@ function updateResultBadge(spills: number): void {
 
 function stopRunning(reason: string = '종료'): void {
   if (mode !== 'running') return;
+  runToast.hide();
   if (!platform.tracksSensorStall) runElapsed = performance.now() - runStart;
   mode = 'stopped';
   calibration = null;
@@ -601,6 +606,7 @@ function stopRunning(reason: string = '종료'): void {
 }
 
 function resetAll(): void {
+  runToast.hide();
   cup = new Cup({ fill: fillRatio(), keepFill: elKeepFill.checked });
   mode = 'idle';
   smoothed = { x: 0, y: 0 };

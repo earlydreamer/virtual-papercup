@@ -89,6 +89,7 @@
 - **Safety Card (`.safety-card`)**: `::before` `3.5px` `--halogen` 좌측 직선 바, `--halogen-surface` 배경, 인라인 SVG 경고 아이콘으로 야간 주행 화면과 대비를 맞춥니다.
 - **Overlay Cards (`#cardLevel`, `#cardResult`)**: 3단 접지·확산 그림자(`--card-shadow`)와 반투명 블러(`--overlay-bg`, `--overlay-glow`) 위에 안착시킵니다.
 - **HUD & Bottom Bar**: 좌측 상태 칩·설정 알약 버튼과 우측 3열 `.stats` 패널에 `--surface-glass` + `backdrop-filter: blur(12px)`를 적용하고, 하단 `.water-shortcut`과 `#btnStop`을 높이 `48px` · 곡률 `14px`로 통일합니다. 비주행 상태에서는 `.hud`를 숨겨 오버레이 뒤에 얼룩이 비치지 않게 유지합니다.
+- **측정 시작 알림 토스트 (`.run-toast`, `.run-toast__pill`)**: 측정 시작(`beginRunning`) 시 1회 표시되는 시각 전용(`aria-hidden="true"`) 글래스 알약으로 `--surface-glass`, `--water-border`, `--water` 점으로 구성하며, 좁은 화면에서는 `#gauge` 왼쪽에 맞춰 HUD·게이지·하단 바와 겹치지 않게 배치합니다.
 - **Result Card (`#cardResult`)**: 상단에 상태 뱃지(`.result-badge`, 무사고 시 `완벽한 주행`, 넘침 시 `넘침 N회`)를 두고 첫 셀(`.resultGrid__cell--primary`)에 동일 의미 색을 반영합니다.
 
 ## Layout

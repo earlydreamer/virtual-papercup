@@ -231,3 +231,75 @@ export function initUiFeedback(root: Document = document, options: UiFeedbackOpt
     rippleTimers.clear();
   };
 }
+
+export interface TransientNotice {
+  show(message?: string): void;
+  hide(): void;
+}
+
+export interface TransientNoticeOptions {
+  readonly holdMs?: number;
+  readonly exitMs?: number;
+  readonly reducedMotion?: () => boolean;
+}
+
+/** Displays a one-shot visual notice that auto-dismisses without keeping residual timers. */
+export function createTransientNotice(
+  el: HTMLElement,
+  options: TransientNoticeOptions = {},
+): TransientNotice {
+  const holdMs = options.holdMs ?? 1800;
+  const exitMs = options.exitMs ?? 220;
+  const isReduced = options.reducedMotion ?? prefersReducedMotion;
+
+  let holdTimer: ReturnType<typeof setTimeout> | undefined;
+  let exitTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const clearTimers = (): void => {
+    if (holdTimer !== undefined) {
+      clearTimeout(holdTimer);
+      holdTimer = undefined;
+    }
+    if (exitTimer !== undefined) {
+      clearTimeout(exitTimer);
+      exitTimer = undefined;
+    }
+  };
+
+  const hide = (): void => {
+    clearTimers();
+    el.classList.remove('is-entering', 'is-leaving');
+    el.hidden = true;
+  };
+
+  const show = (message?: string): void => {
+    clearTimers();
+    el.classList.remove('is-leaving');
+    if (message !== undefined) {
+      const target = el.querySelector?.('.run-toast__text') ?? el;
+      target.textContent = message;
+    }
+    el.hidden = false;
+
+    if (isReduced()) {
+      el.classList.remove('is-entering');
+      holdTimer = setTimeout(hide, holdMs);
+      return;
+    }
+
+    if (el.classList.contains('is-entering')) {
+      el.classList.remove('is-entering');
+      void el.offsetWidth;
+    }
+    el.classList.add('is-entering');
+
+    holdTimer = setTimeout(() => {
+      holdTimer = undefined;
+      el.classList.remove('is-entering');
+      el.classList.add('is-leaving');
+      exitTimer = setTimeout(hide, exitMs);
+    }, holdMs);
+  };
+
+  return { show, hide };
+}
