@@ -171,7 +171,56 @@ test('setTheme 호출 시 바닥 물자국 색상과 최대 불투명도가 테�
   assert.equal(wetMesh.material.color.getHexString(), darkHex);
 });
 
-test('분리된 fragment는 구형 전환 완료 후 이동해도 구 반지름과 단위 법선을 유지한다', () => {
+test('분리된 fragment는 구형 전환 완료 후 이동·슬롯 회전 뒤에도 방사형 구 법선을 유지한다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene), sim = renderer.simulation;
+  const step = 1 / 90 / FLIGHT_TIME_SCALE;
+
+  const spawnFragment = (angle: number) => {
+    sim.update({ x: Math.cos(angle), y: Math.sin(angle) }, [{
+      angle, halfArc: 0.6, rate: 0.12, velocity: { x: Math.cos(angle), y: 0, z: Math.sin(angle) },
+    }], step * 6);
+    const neck = sim.lanes[0]![2]!;
+    neck.phase = 0.9;
+    neck.age = neck.breakupAge * 0.99;
+    sim.update({ x: Math.cos(angle), y: Math.sin(angle) }, [], step);
+  };
+
+  spawnFragment(0);
+  const first = sim.fragments[0]!;
+  first.age = 0.045 * FLIGHT_TIME_SCALE;
+  renderer.draw(0, 720);
+
+  spawnFragment(Math.PI / 2);
+  const second = sim.fragments[1]!;
+  second.age = 0.045 * FLIGHT_TIME_SCALE;
+  renderer.draw(0, 720);
+
+  // Shift the first fragment out so the second shifts down to slot 0.
+  sim.fragments.shift();
+  second.position.x += 0.25;
+  second.position.y -= 0.4;
+  second.position.z += 0.15;
+  renderer.draw(0, 720);
+
+  const fragment = scene.getObjectByName('liquid-fragment') as THREE.Mesh;
+  const positions = fragment.geometry.getAttribute('position');
+  const normals = fragment.geometry.getAttribute('normal');
+  for (let j = 0; j < FRAGMENT_RINGS * 24; j++) {
+    const dx = positions.getX(j) - second.position.x;
+    const dy = positions.getY(j) - second.position.y;
+    const dz = positions.getZ(j) - second.position.z;
+    const distance = Math.hypot(dx, dy, dz);
+    assert.ok(Math.abs(distance - second.radius) < 1e-6);
+    const nx = normals.getX(j), ny = normals.getY(j), nz = normals.getZ(j);
+    assert.ok(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz));
+    assert.ok(Math.abs(nx * nx + ny * ny + nz * nz - 1) < 1e-5);
+    const dot = (dx * nx + dy * ny + dz * nz) / distance;
+    assert.ok(dot > 0.999, `expected outward radial normal, got dot=${dot}`);
+  }
+});
+
+test('닫힌 fragment 메시는 모든 인접 비퇴화 삼각형의 공유 변이 서로 반대 방향이다', () => {
   const scene = new THREE.Scene();
   const renderer = new PourRenderer(scene), sim = renderer.simulation;
   const step = 1 / 90 / FLIGHT_TIME_SCALE;
@@ -180,24 +229,21 @@ test('분리된 fragment는 구형 전환 완료 후 이동해도 구 반지름�
   neck.phase = 0.9;
   neck.age = neck.breakupAge * 0.99;
   sim.update({ x: 1, y: 0 }, [], step);
-  const f = sim.fragments[0]!;
-
-  f.age = 0.045 * FLIGHT_TIME_SCALE;
-  renderer.draw(0, 720);
-
-  f.position.x += 0.25;
-  f.position.y -= 0.4;
-  f.position.z += 0.15;
   renderer.draw(0, 720);
 
   const fragment = scene.getObjectByName('liquid-fragment') as THREE.Mesh;
-  const positions = fragment.geometry.getAttribute('position');
-  const normals = fragment.geometry.getAttribute('normal');
-  for (let j = 0; j < FRAGMENT_RINGS * 24; j++) {
-    const distance = Math.hypot(positions.getX(j) - f.position.x, positions.getY(j) - f.position.y, positions.getZ(j) - f.position.z);
-    assert.ok(Math.abs(distance - f.radius) < 1e-6);
-    const nx = normals.getX(j), ny = normals.getY(j), nz = normals.getZ(j);
-    assert.ok(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz));
-    assert.ok(Math.abs(nx * nx + ny * ny + nz * nz - 1) < 1e-5);
+  const index = fragment.geometry.index!.array as Uint16Array;
+  const edgeCounts = new Map<string, number>();
+  for (let i = 0; i < fragment.geometry.drawRange.count; i += 3) {
+    const a = index[i]!, b = index[i + 1]!, c = index[i + 2]!;
+    for (const [u, v] of [[a, b], [b, c], [c, a]] as const) {
+      const key = `${u}->${v}`;
+      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1);
+    }
+  }
+  for (const [edge, count] of edgeCounts) {
+    assert.equal(count, 1, `duplicate directed edge ${edge}`);
+    const [u, v] = edge.split('->');
+    assert.equal(edgeCounts.get(`${v}->${u}`), 1, `missing opposite edge for ${edge}`);
   }
 });

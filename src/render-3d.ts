@@ -380,6 +380,9 @@ export class CupRenderer3D {
       this.lastSpilled = cup.spilledVolume;
       for (const column of this.runoff) column.fill(0);
       this.runoffActive.fill(0);
+      for (let i = 3; i < this.sheetColors.length; i += 4) this.sheetColors[i] = 0;
+      this.sheetGeometry.attributes.color!.needsUpdate = true;
+      this.sheet.visible = false;
       this.lastCup = cup;
     }
     const centerLevel = Math.max(-0.925, Math.min(0.994, sampleWaterLevel(cup, 0, 0)));
@@ -543,6 +546,7 @@ export class CupRenderer3D {
     this.scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh) && !(object instanceof THREE.Points)) return;
       object.geometry.dispose();
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
     });
     for (const material of materials) {

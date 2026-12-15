@@ -48,8 +48,9 @@ function createFragmentIndices(): Uint16Array {
     const base = row * SIDES;
     for (let k = 1; k < SIDES - 1; k++) {
       indices[count++] = base;
-      indices[count++] = base + (row === 0 ? k + 1 : k);
+      // Orient end caps opposite to adjacent side boundary edges so the mesh closes consistently.
       indices[count++] = base + (row === 0 ? k : k + 1);
+      indices[count++] = base + (row === 0 ? k + 1 : k);
     }
   }
   return indices;
@@ -443,11 +444,17 @@ export class PourRenderer {
     const start = this.centers[f.start]!;
     const end = this.centers[f.end - 1]!;
     this.tangent.subVectors(end, start);
-    if (this.tangent.lengthSq() < 1e-8) this.tangent.set(f.velocity.x, f.velocity.y, f.velocity.z);
+    if (this.tangent.lengthSq() < 1e-10) this.tangent.set(f.velocity.x, f.velocity.y, f.velocity.z);
+    if (this.tangent.lengthSq() < 1e-10) this.tangent.set(0, -1, 0);
     this.tangent.normalize();
     const angle = lane[f.start]!.angle;
     this.side.set(-Math.sin(angle), 0, Math.cos(angle));
-    this.side.addScaledVector(this.tangent, -this.side.dot(this.tangent)).normalize();
+    this.side.addScaledVector(this.tangent, -this.side.dot(this.tangent));
+    if (this.side.lengthSq() < 1e-10) {
+      this.side.set(Math.abs(this.tangent.x) < 0.9 ? 1 : 0, 0, Math.abs(this.tangent.x) < 0.9 ? 0 : 1);
+      this.side.addScaledVector(this.tangent, -this.side.dot(this.tangent));
+    }
+    this.side.normalize();
     this.normal.crossVectors(this.side, this.tangent).normalize();
 
     const initialOffset = new Float32Array(FRAGMENT_VERTICES * 3);

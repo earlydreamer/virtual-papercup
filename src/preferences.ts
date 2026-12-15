@@ -46,7 +46,7 @@ export function loadPreferences(storage: Pick<Storage, 'getItem'>): Preferences 
   try {
     const saved = storage.getItem(PREFERENCES_KEY);
     if (saved !== null) return parsePreferences(JSON.parse(saved));
-    return { ...DEFAULT_PREFERENCES, renderMode: storage.getItem('papercup-render-mode') === '2d' ? '2d' : '3d' };
+    return { ...DEFAULT_PREFERENCES, renderMode: storage.getItem('papercup-render-mode') === '2d' ? '2d' : DEFAULT_PREFERENCES.renderMode };
   } catch { return { ...DEFAULT_PREFERENCES }; }
 }
 

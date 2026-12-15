@@ -57,6 +57,7 @@
 
   --hairline: rgba(242, 239, 233, 0.08);
   --border-surface: rgba(242, 239, 233, 0.13);
+  --seg-thumb-border: #b28742;
   --rim-highlight: rgba(240, 179, 84, 0.18);
   --border-control: #6c727e;
   --border-control-strong: #8d93a1;
@@ -160,6 +161,7 @@
 
   --hairline: rgba(23, 25, 29, 0.08);
   --border-surface: rgba(42, 34, 22, 0.10);
+  --seg-thumb-border: #6d6a62;
   --rim-highlight: rgba(166, 90, 0, 0.14);
   --border-control: #75726a;
   --border-control-strong: #4e4b45;
@@ -545,7 +547,7 @@ body {
   left: 3px;
   border-radius: calc(var(--radius-md) - 3px);
   background: var(--surface-elevated);
-  border: 1px solid var(--border-surface);
+  border: 1.5px solid var(--seg-thumb-border);
   box-shadow: var(--seg-thumb-shadow);
   transition:
     transform 240ms var(--ease-out),
@@ -1068,6 +1070,7 @@ input:disabled {
 
 .chip {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
@@ -1586,10 +1589,11 @@ input:disabled {
 .title-art {
   position: relative;
   width: 100%;
+  height: 40vh;
   height: clamp(270px, 43vh, 380px);
   flex: 0 0 auto;
   overflow: hidden;
-  background: #08090c;
+  background: var(--surface-canvas);
 }
 
 .title-art::after {
@@ -1718,6 +1722,7 @@ input:disabled {
 
 @media (min-width: 601px) {
   .title-art {
+    height: 46vh;
     height: clamp(300px, 48vh, 450px);
   }
   .title-art img {
@@ -1732,11 +1737,13 @@ input:disabled {
 
 @media (max-height: 700px) {
   .title-art {
+    height: 29vh;
     height: clamp(160px, 29vh, 215px);
   }
   .title-content {
     margin-top: -22px;
     padding-bottom: 18px;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
   }
 }
 

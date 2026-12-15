@@ -32,18 +32,24 @@ class FakeClassList {
 }
 
 class FakeElement {
+  static readonly DOCUMENT_POSITION_PRECEDING = 2;
+  static readonly DOCUMENT_POSITION_FOLLOWING = 4;
   className = '';
   hidden = false;
   open = false;
+  disabled = false;
   focused = false;
+  tabIndex = 0;
   readonly classList = new FakeClassList();
   private readonly attrs = new Map<string, string>();
   private readonly listeners = new Map<string, Set<Listener>>();
   private queryMap = new Map<string, FakeElement>();
+  private queryAllMap = new Map<string, FakeElement[]>();
 
   setAttribute(name: string, value: string): void {
     this.attrs.set(name, value);
     if (name === 'open') this.open = true;
+    if (name === 'tabindex') this.tabIndex = Number(value);
   }
   removeAttribute(name: string): void {
     this.attrs.delete(name);
@@ -52,6 +58,14 @@ class FakeElement {
   hasAttribute(name: string): boolean { return this.attrs.has(name); }
   getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
   focus(): void { this.focused = true; }
+  matches(selector: string): boolean { return selector === ':disabled' ? this.disabled : false; }
+  getClientRects(): { width: number; height: number }[] { return [{ width: 10, height: 10 }]; }
+  compareDocumentPosition(other: FakeElement): number {
+    const a = this.queryAllMap.get('__order__')?.indexOf(this) ?? -1;
+    const b = this.queryAllMap.get('__order__')?.indexOf(other) ?? -1;
+    if (a < 0 || b < 0 || a === b) return 0;
+    return a < b ? 4 : 2;
+  }
   addEventListener(type: string, fn: Listener): void {
     let set = this.listeners.get(type);
     if (!set) { set = new Set(); this.listeners.set(type, set); }
@@ -66,10 +80,13 @@ class FakeElement {
     return !event.defaultPrevented;
   }
   setQuery(selector: string, el: FakeElement): void { this.queryMap.set(selector, el); }
+  setQueryAll(selector: string, list: FakeElement[]): void { this.queryAllMap.set(selector, list); }
   querySelector<T = FakeElement>(selector: string): T | null {
     return (this.queryMap.get(selector) as T | undefined) ?? null;
   }
-  querySelectorAll(): FakeElement[] { return []; }
+  querySelectorAll<T = FakeElement>(selector = ''): T[] {
+    return (this.queryAllMap.get(selector) ?? []) as T[];
+  }
   contains(node: unknown): boolean { return node === this; }
 }
 
@@ -104,6 +121,7 @@ test('네이티브 dialog는 닫기 애니메이션 후 dialog.close를 호출�
 
   modal.close();
   assert.equal(modal.open, false);
+  assert.equal(modal.visible, true);
   assert.equal(dialog.open, true);
   assert.equal(dialog.classList.contains('is-closing'), true);
   assert.equal(closeCalls, 0);
@@ -114,6 +132,7 @@ test('네이티브 dialog는 닫기 애니메이션 후 dialog.close를 호출�
 
   dialog.dispatchEvent(createEvent('animationend', { target: dialog }));
   assert.equal(closeCalls, 1);
+  assert.equal(modal.visible, false);
   assert.equal(dialog.open, false);
   assert.equal(dialog.classList.contains('is-closing'), false);
 });
@@ -241,14 +260,16 @@ test('showModal 미지원 환경에서도 폴백 백드롭과 함께 닫기 전�
     assert.equal(backdrop.hidden, false);
     assert.equal(app.getAttribute('aria-hidden'), 'true');
 
-    // Escape triggers animated close.
+    // Escape triggers animated close while keeping modal.visible true until close completes.
     dialog.dispatchEvent(createEvent('keydown', { key: 'Escape' }));
     assert.equal(modal.open, false);
+    assert.equal(modal.visible, true);
     assert.equal(dialog.classList.contains('is-closing'), true);
     assert.equal(backdrop.classList.contains('is-closing'), true);
     assert.equal(closeDispatched, 0);
 
     await wait(60);
+    assert.equal(modal.visible, false);
     assert.equal(dialog.hasAttribute('open'), false);
     assert.equal(backdrop.hidden, true);
     assert.equal(app.hasAttribute('aria-hidden'), false);
@@ -260,6 +281,21 @@ test('showModal 미지원 환경에서도 폴백 백드롭과 함께 닫기 전�
     dialog.dispatchEvent(createEvent('animationend', { target: dialog }));
     assert.equal(dialog.hasAttribute('open'), false);
     assert.equal(closeDispatched, 2);
+
+    // Fallback Tab trap skips roving tabindex="-1" radio items.
+    const btnA = new FakeElement();
+    const skippedRadio = new FakeElement();
+    skippedRadio.setAttribute('tabindex', '-1');
+    const selectedRadio = new FakeElement();
+    selectedRadio.setAttribute('tabindex', '0');
+    const ordered = [btnA, skippedRadio, selectedRadio];
+    for (const item of ordered) item.setQueryAll('__order__', ordered);
+    dialog.setQueryAll('button, input, select, summary, a[href], [tabindex="0"]', ordered);
+    modal.show(heading as unknown as HTMLElement);
+    (g.document as { activeElement: unknown }).activeElement = btnA;
+    dialog.dispatchEvent(createEvent('keydown', { key: 'Tab' }));
+    assert.equal(skippedRadio.focused, false);
+    assert.equal(selectedRadio.focused, true);
   } finally {
     g.document = prevDocument;
     g.Node = prevNode;

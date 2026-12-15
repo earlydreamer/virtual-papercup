@@ -44,6 +44,8 @@ const systemLightQuery = typeof window !== 'undefined' && typeof window.matchMed
   ? window.matchMedia('(prefers-color-scheme: light)')
   : null;
 let resolvedTheme: ResolvedTheme = 'dark';
+let appliedThemeMode: ThemeMode | null = null;
+let appliedResolvedTheme: ResolvedTheme | null = null;
 let settingsOpenedAt: number | null = null;
 let settingsReturnFocus: HTMLElement | null = null;
 let animationTime = 0;
@@ -231,18 +233,23 @@ function persistPreferences(): void {
 }
 
 function applyTheme(): void {
-  resolvedTheme = resolveTheme(preferences.theme, Boolean(systemLightQuery?.matches));
+  const nextResolved = resolveTheme(preferences.theme, Boolean(systemLightQuery?.matches));
+  if (appliedThemeMode === preferences.theme && appliedResolvedTheme === nextResolved) return;
+  appliedThemeMode = preferences.theme;
+  appliedResolvedTheme = nextResolved;
+  resolvedTheme = nextResolved;
   document.documentElement.dataset.theme = resolvedTheme;
   document.documentElement.style.colorScheme = resolvedTheme;
   const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (metaTheme) metaTheme.content = resolvedTheme === 'light' ? '#f4f1ea' : '#08090c';
-  themeHint.textContent = preferences.theme === 'dark'
+  const nextHint = preferences.theme === 'dark'
     ? '어두운 화면을 기본으로 사용합니다.'
     : preferences.theme === 'light'
       ? '밝은 화면을 사용합니다.'
       : resolvedTheme === 'light'
         ? '기기 설정에 맞춰 밝은 화면을 사용합니다.'
         : '기기 설정에 맞춰 어두운 화면을 사용합니다.';
+  if (themeHint.textContent !== nextHint) themeHint.textContent = nextHint;
   renderer3d?.setTheme(resolvedTheme);
   platform.setTheme(resolvedTheme);
   renderBudget.invalidate();
@@ -253,6 +260,20 @@ function applyRenderPreferences(): void {
   renderer3d?.setCameraLocked(preferences.cameraLocked);
   renderer3d?.setTheme(resolvedTheme);
   renderBudget.invalidate();
+}
+
+function syncWaterControls(): void {
+  elFill.value = String(preferences.fill);
+  elFill.setAttribute('aria-valuetext', `${preferences.fill}%`);
+  const min = Number(elFill.min) || 30;
+  const max = Number(elFill.max) || 92;
+  const pct = max > min ? Math.max(0, Math.min(100, ((preferences.fill - min) / (max - min)) * 100)) : 0;
+  elFill.style.setProperty('--fill-pct', `${pct}%`);
+  elFillLabel.textContent = `${preferences.fill}%`;
+  elKeepFill.checked = preferences.keepFill;
+  for (const summary of document.querySelectorAll<HTMLElement>('[data-water-summary]')) {
+    summary.textContent = `${preferences.fill}% · ${preferences.keepFill ? '높이 유지' : '소진 시 종료'}`;
+  }
 }
 
 function syncPreferences(): void {
@@ -273,17 +294,7 @@ function syncPreferences(): void {
   vibrationInput.disabled = !vibrationAvailable;
   must<HTMLElement>('#vibrationHint').textContent = vibrationAvailable
     ? '물이 넘칠 때 진동으로 알려줍니다.' : '이 브라우저는 진동을 지원하지 않습니다.';
-  elFill.value = String(preferences.fill);
-  elFill.setAttribute('aria-valuetext', `${preferences.fill}%`);
-  const min = Number(elFill.min) || 30;
-  const max = Number(elFill.max) || 92;
-  const pct = max > min ? Math.max(0, Math.min(100, ((preferences.fill - min) / (max - min)) * 100)) : 0;
-  elFill.style.setProperty('--fill-pct', `${pct}%`);
-  elFillLabel.textContent = `${preferences.fill}%`;
-  elKeepFill.checked = preferences.keepFill;
-  for (const summary of document.querySelectorAll<HTMLElement>('[data-water-summary]')) {
-    summary.textContent = `${preferences.fill}% · ${preferences.keepFill ? '높이 유지' : '소진 시 종료'}`;
-  }
+  syncWaterControls();
   applyTheme();
 }
 
@@ -460,13 +471,13 @@ function showCard(name: keyof typeof cards | null, focusTarget?: HTMLElement): v
     hud.setAttribute('aria-hidden', 'true');
     footerBar.setAttribute('aria-hidden', 'true');
   }
-  if (name) pulseElement(cards[name], 'is-entering', 340);
+  if (name) pulseElement(cards[name], 'is-entering', name === 'result' ? 520 : 340);
   syncAppState();
 }
 
 function syncAppState(): void {
   appEl.dataset.mode = mode;
-  appEl.dataset.state = settingsModal.open
+  appEl.dataset.state = settingsModal.visible
     ? 'paused'
     : mode === 'running' && elState.textContent === '센서 응답 대기 중'
       ? 'stalled'
@@ -649,7 +660,7 @@ function onSpill(): void {
 function frame(t: number): void {
   const waitingForMotion = platform.tracksSensorStall && mode === 'running' &&
     (!lastSample || t - lastSample.t > 350);
-  const paused = document.hidden || settingsModal.open || waitingForMotion || mode === 'idle' || mode === 'stopped';
+  const paused = document.hidden || settingsModal.visible || waitingForMotion || mode === 'idle' || mode === 'stopped';
   const frameGap = lastT === 0 ? 16.7 : Math.max(0, t - lastT);
   const dt = paused ? 0 : Math.min(frameGap, 50);
   animationTime += dt;
@@ -780,7 +791,7 @@ function updatePointerTilt(e: PointerEvent): void {
 
 // 3D 드래그는 카메라 전용입니다. 체험용 물 기울기는 방향키로 조작합니다.
 canvas.addEventListener('pointermove', (e) => {
-  if (settingsModal.open || mode !== 'running' || activeRenderMode !== '2d') return;
+  if (settingsModal.visible || mode !== 'running' || activeRenderMode !== '2d') return;
   updatePointerTilt(e);
 });
 canvas.addEventListener('pointerleave', () => {
@@ -788,7 +799,7 @@ canvas.addEventListener('pointerleave', () => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (settingsModal.open || mode !== 'running' || sensorReady) return;
+  if (settingsModal.visible || mode !== 'running' || sensorReady) return;
   if (e.target instanceof HTMLElement && e.target.closest('input, select, button, summary')) return;
   const step = 0.12;
   const cur = pointerTilt ?? { x: 0, y: 0 };
@@ -838,7 +849,7 @@ function withMotion(buttonId: string, action: () => void): void {
   motionActionPending = true;
   void platform.requestMotionPermission().then((ready) => {
     sensorReady = ready;
-    if (document.hidden || settingsModal.open || !button.getClientRects().length) return;
+    if (document.hidden || settingsModal.visible || !button.getClientRects().length) return;
     const status = button.closest('.card')?.querySelector<HTMLElement>('[data-motion-status]') ?? elNotice;
     if (platform.requiresRealMotion) {
       status.textContent = ready ? '' : '움직임 센서를 사용할 수 없습니다. 다시 시도해 주세요.';
@@ -867,7 +878,7 @@ elFill.addEventListener('input', () => {
   renderBudget.invalidate();
   preferences.fill = Number(elFill.value);
   if (mode !== 'running') cup.setFill(fillRatio());
-  syncPreferences();
+  syncWaterControls();
   persistPreferences();
 });
 
@@ -887,11 +898,11 @@ initUiFeedback();
 platform.initUi({
   openSettings,
   closeSettings() {
-    if (!settingsModal.open) return false;
-    settingsModal.close();
+    if (!settingsModal.visible) return false;
+    if (settingsModal.open) settingsModal.close();
     return true;
   },
-  isSettingsOpen: () => settingsModal.open,
+  isSettingsOpen: () => settingsModal.visible,
 });
 syncPreferences();
 must<HTMLElement>('#appVersion').textContent = `v${__APP_VERSION__}`;

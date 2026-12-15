@@ -2,6 +2,7 @@ import { prefersReducedMotion } from './ui-feedback.ts';
 
 interface SettingsModal {
   readonly open: boolean;
+  readonly visible: boolean;
   show(heading: HTMLElement): void;
   close(): void;
 }
@@ -44,6 +45,7 @@ export function settingsModalFor(
 
     const modal: SettingsModal = {
       get open() { return dialog.open && !closing; },
+      get visible() { return dialog.open; },
       show(heading) {
         if (closing) {
           clearClosing();
@@ -114,6 +116,7 @@ export function settingsModalFor(
 
   const modal: SettingsModal = {
     get open() { return dialog.hasAttribute('open') && !closing; },
+    get visible() { return dialog.hasAttribute('open'); },
     show(heading) {
       if (closing) {
         clearClosing();
@@ -155,7 +158,10 @@ export function settingsModalFor(
     if (event.key !== 'Tab') return;
 
     const controls = Array.from(dialog.querySelectorAll<HTMLElement>('button, input, select, summary, a[href], [tabindex="0"]'))
-      .filter((control) => !control.matches(':disabled') && control.getClientRects().length > 0);
+      .filter((control) => !control.matches(':disabled')
+        && control.getAttribute('tabindex') !== '-1'
+        && (typeof control.tabIndex !== 'number' || control.tabIndex >= 0)
+        && control.getClientRects().length > 0);
     const active = document.activeElement;
     if (!active || !controls.length) return;
     const flag = event.shiftKey ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
