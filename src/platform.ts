@@ -1,4 +1,5 @@
 import type { Vec3 } from './core/types.ts';
+import type { ResolvedTheme } from './preferences.ts';
 import { supportsVibration, vibrate } from './audio.ts';
 import { isMotionSupported, requestMotionPermission, subscribeMotion } from './sensor.ts';
 import type { MotionSubscription } from './sensor.ts';
@@ -21,6 +22,7 @@ export interface PlatformAdapter {
   requestMotionPermission(): Promise<boolean>;
   subscribeMotion(onSample: (acc: Vec3, t: number) => void): MotionSubscription;
   setMeasuring(active: boolean): void;
+  setTheme(theme: ResolvedTheme): void;
   recordDiagnostic(code: string, error?: unknown): void;
   getVersionLabel(fallbackVersion: string): Promise<string>;
   initUi(hooks: PlatformUiHooks): void;
@@ -36,6 +38,7 @@ export const platform: PlatformAdapter = {
   requestMotionPermission,
   subscribeMotion,
   setMeasuring() {},
+  setTheme() {},
   recordDiagnostic() {},
   getVersionLabel(fallbackVersion) {
     return Promise.resolve(`v${fallbackVersion}`);

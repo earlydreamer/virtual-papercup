@@ -9,7 +9,7 @@ import { streamSources } from './core/liquid-stream.ts';
 import { PourRenderer } from './render-pour.ts';
 import { advanceRunoff, runoffProfile, runoffTrail } from './runoff.ts';
 import { qualityPixelRatio } from './preferences.ts';
-import type { Quality } from './preferences.ts';
+import type { Quality, ResolvedTheme } from './preferences.ts';
 
 const TAU = Math.PI * 2;
 const RINGS = 14;
@@ -18,6 +18,12 @@ const STREAMS = 40;
 const STEPS = 28;
 const SIDES = 7;
 const FLOOR = -1.65;
+
+function createUpNormals(vertexCount: number): Float32Array {
+  const normals = new Float32Array(vertexCount * 3);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+  return normals;
+}
 
 /** 컵 좌표의 높이장과 경계 유량을 조명·굴절·중력 궤적으로 표시합니다. */
 export class CupRenderer3D {
@@ -53,6 +59,18 @@ export class CupRenderer3D {
   private lastCup: Cup | null = null;
   private dropCursor = 0;
   private emission = 0;
+  private readonly darkBackground = new THREE.Color('#0c0f14');
+  private readonly lightBackground = new THREE.Color('#e8e4db');
+  private readonly hemiLight: THREE.HemisphereLight;
+  private readonly keyLight: THREE.DirectionalLight;
+  private readonly fillLight: THREE.DirectionalLight;
+  private readonly floorMaterial: THREE.MeshStandardMaterial;
+  private shadowMaterial!: THREE.MeshBasicMaterial;
+  private paperMaterial!: THREE.MeshStandardMaterial;
+  private rimMaterial!: THREE.MeshStandardMaterial;
+  private readonly waterMaterial: THREE.MeshPhysicalMaterial;
+  private readonly streamMaterial: THREE.MeshPhysicalMaterial;
+  private readonly sheetMaterial: THREE.MeshPhysicalMaterial;
 
   constructor(canvas: HTMLCanvasElement, onViewChange: () => void = () => {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -60,9 +78,9 @@ export class CupRenderer3D {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.9;
     this.renderer.transmissionResolutionScale = 0.4;
-    this.scene.background = new THREE.Color('#111a21');
+    this.scene.background = new THREE.Color('#0c0f14');
     // 안개는 원경 바닥에만 적용하고 컵과 물의 재질에서는 제외합니다.
-    this.scene.fog = new THREE.Fog('#111a21', 13, 30);
+    this.scene.fog = new THREE.Fog('#0c0f14', 13, 30);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const room = new RoomEnvironment();
@@ -72,16 +90,18 @@ export class CupRenderer3D {
     room.dispose();
     pmrem.dispose();
 
-    this.scene.add(new THREE.HemisphereLight('#d8edff', '#6e5d43', 0.85));
-    const key = new THREE.DirectionalLight('#fff1d8', 2.1);
+    this.scene.add(this.hemiLight = new THREE.HemisphereLight('#d8edff', '#7a5e3c', 0.88));
+    const key = new THREE.DirectionalLight('#fff1d8', 2.2);
     key.position.set(-3.5, 8.5, 3.2);
+    this.keyLight = key;
     this.scene.add(key);
     const fill = new THREE.DirectionalLight('#91cfff', 1.0);
     fill.position.set(3, 4, -5);
+    this.fillLight = fill;
     this.scene.add(fill);
 
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100),
-      new THREE.MeshStandardMaterial({ color: '#15232a', roughness: 0.66, metalness: 0.12 }));
+    this.floorMaterial = new THREE.MeshStandardMaterial({ color: '#14181f', roughness: 0.66, metalness: 0.12 });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(100, 100), this.floorMaterial);
     floor.rotation.x = -Math.PI / 2;
     floor.position.y = FLOOR;
     this.scene.add(floor);
@@ -105,6 +125,7 @@ export class CupRenderer3D {
       }
     }
     this.waterGeometry.setAttribute('position', new THREE.BufferAttribute(this.waterPositions, 3).setUsage(THREE.DynamicDrawUsage));
+    this.waterGeometry.setAttribute('normal', new THREE.BufferAttribute(createUpNormals((RINGS + 1) * (SEGMENTS + 1)), 3).setUsage(THREE.DynamicDrawUsage));
     this.waterGeometry.setIndex(indices);
     // 이중 정반사(clearcoat)와 과한 환경맵 반사를 억제해 카메라 각도에 따른 수면 백화를 막습니다.
     const water = new THREE.MeshPhysicalMaterial({
@@ -113,6 +134,7 @@ export class CupRenderer3D {
       attenuationColor: new THREE.Color('#2d8b9b'), attenuationDistance: 1.15,
       side: THREE.DoubleSide, envMapIntensity: 0.45, fog: false,
     });
+    this.waterMaterial = water;
     const surface = new THREE.Mesh(this.waterGeometry, water);
     surface.frustumCulled = false;
     this.cupGroup.add(surface);
@@ -122,7 +144,9 @@ export class CupRenderer3D {
       transparent: true, opacity: 0.64, clearcoat: 1, depthWrite: false,
       envMapIntensity: 1.3, side: THREE.DoubleSide, fog: false,
     });
+    this.streamMaterial = streamMaterial;
     this.sheetGeometry.setAttribute('position', new THREE.BufferAttribute(this.sheetPositions, 3).setUsage(THREE.DynamicDrawUsage));
+    this.sheetGeometry.setAttribute('normal', new THREE.BufferAttribute(createUpNormals((STREAMS + 1) * (STEPS + 1)), 3).setUsage(THREE.DynamicDrawUsage));
     this.sheetGeometry.setAttribute('color', new THREE.BufferAttribute(this.sheetColors, 4).setUsage(THREE.DynamicDrawUsage));
     const sheetIndices: number[] = [];
     for (let i = 0; i < STREAMS; i++) {
@@ -151,6 +175,7 @@ export class CupRenderer3D {
     sheetMaterial.roughness = 0.16;
     sheetMaterial.vertexColors = true;
     sheetMaterial.depthWrite = false;
+    this.sheetMaterial = sheetMaterial;
     this.sheet = new THREE.Mesh(this.sheetGeometry, sheetMaterial);
     this.sheet.frustumCulled = false;
     this.sheet.visible = false;
@@ -159,6 +184,7 @@ export class CupRenderer3D {
     for (let i = 0; i < STREAMS; i++) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((STEPS + 1) * SIDES * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(createUpNormals((STEPS + 1) * SIDES), 3).setUsage(THREE.DynamicDrawUsage));
       const triangles: number[] = [];
       for (let j = 0; j < STEPS; j++) {
         for (let k = 0; k < SIDES; k++) {
@@ -236,6 +262,7 @@ export class CupRenderer3D {
     }
     const texture = new THREE.CanvasTexture(texCanvas);
     const mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, fog: false });
+    this.shadowMaterial = mat;
     const cast = new THREE.Mesh(new THREE.PlaneGeometry(3.15, 2.75), mat);
     cast.rotation.x = -Math.PI / 2;
     cast.rotation.z = Math.atan2(3.2, 3.5);
@@ -250,17 +277,19 @@ export class CupRenderer3D {
 
   private makeCup(): void {
     const paper = new THREE.MeshStandardMaterial({ color: '#f5f3ed', roughness: 0.64, side: THREE.DoubleSide, fog: false });
+    this.paperMaterial = paper;
     const profile = [
       [0, -1], [0.70, -1], [0.735, -0.98], [1, 0.98], [1.005, 1.01],
       [0.975, 1.01], [0.955, 0.97], [0.695, -0.93], [0, -0.93],
     ].map(([r, y]) => new THREE.Vector2(r!, y!));
     const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 96), paper);
     this.cupGroup.add(body);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.985, 0.044, 12, 96),
-      new THREE.MeshStandardMaterial({ color: '#fffaed', roughness: 0.58, fog: false }));
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = 1;
-    this.cupGroup.add(rim);
+    const rim = new THREE.MeshStandardMaterial({ color: '#fffaed', roughness: 0.58, fog: false });
+    this.rimMaterial = rim;
+    const rimMesh = new THREE.Mesh(new THREE.TorusGeometry(0.985, 0.044, 12, 96), rim);
+    rimMesh.rotation.x = Math.PI / 2;
+    rimMesh.position.y = 1;
+    this.cupGroup.add(rimMesh);
     const foot = new THREE.Mesh(new THREE.TorusGeometry(0.715, 0.023, 8, 80), paper);
     foot.rotation.x = Math.PI / 2;
     foot.position.y = -0.98;
@@ -304,6 +333,31 @@ export class CupRenderer3D {
     this.renderer.transmissionResolutionScale = quality === 'economy' ? 0.3 : quality === 'high' ? 0.85 : 0.4;
   }
 
+  setTheme(theme: ResolvedTheme): void {
+    const light = theme === 'light';
+    const bg = light ? this.lightBackground : this.darkBackground;
+    this.scene.background = bg;
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(bg);
+    this.floorMaterial.color.set(light ? '#d5cfc2' : '#14181f');
+    this.renderer.toneMappingExposure = light ? 0.96 : 0.9;
+    this.scene.environmentIntensity = light ? 0.52 : 0.42;
+    this.hemiLight.color.set(light ? '#ffffff' : '#d8edff');
+    this.hemiLight.groundColor.set(light ? '#8d8476' : '#7a5e3c');
+    this.hemiLight.intensity = light ? 1.15 : 0.88;
+    this.keyLight.color.set(light ? '#fff6e8' : '#fff1d8');
+    this.keyLight.intensity = light ? 1.95 : 2.2;
+    this.fillLight.color.set(light ? '#a8d8ff' : '#91cfff');
+    this.fillLight.intensity = light ? 0.9 : 1.0;
+    this.waterMaterial.color.set(light ? '#5db8d4' : '#cbe3e8');
+    this.waterMaterial.attenuationColor.set(light ? '#00678c' : '#2d8b9b');
+    this.streamMaterial.color.set(light ? '#257c9e' : '#b5d2da');
+    this.sheetMaterial.color.set(light ? '#1b6987' : '#78979c');
+    this.shadowMaterial.opacity = light ? 0.42 : 1;
+    this.paperMaterial.color.set(light ? '#fffdf8' : '#f5f3ed');
+    this.rimMaterial.color.set(light ? '#ffffff' : '#fffaed');
+    this.pour.setTheme(theme);
+  }
+
   setCameraLocked(locked: boolean): void {
     this.controls.enableRotate = !locked;
     this.renderer.domElement.style.cursor = locked ? 'default' : 'grab';
@@ -326,6 +380,9 @@ export class CupRenderer3D {
       this.lastSpilled = cup.spilledVolume;
       for (const column of this.runoff) column.fill(0);
       this.runoffActive.fill(0);
+      for (let i = 3; i < this.sheetColors.length; i += 4) this.sheetColors[i] = 0;
+      this.sheetGeometry.attributes.color!.needsUpdate = true;
+      this.sheet.visible = false;
       this.lastCup = cup;
     }
     const centerLevel = Math.max(-0.925, Math.min(0.994, sampleWaterLevel(cup, 0, 0)));
@@ -485,15 +542,21 @@ export class CupRenderer3D {
   dispose(): void {
     this.controls.dispose();
     const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
     this.scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh) && !(object instanceof THREE.Points)) return;
       object.geometry.dispose();
+      if (object instanceof THREE.InstancedMesh) object.dispose();
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
     });
     for (const material of materials) {
-      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
+      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) {
+        if (material.map) textures.add(material.map);
+        if (material.alphaMap) textures.add(material.alphaMap);
+      }
       material.dispose();
     }
+    for (const texture of textures) texture.dispose();
     this.environment.dispose();
     this.renderer.dispose();
   }

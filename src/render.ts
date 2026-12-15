@@ -1,5 +1,6 @@
 import type { Cup } from './core/cup.ts';
 import type { Tilt } from './core/types.ts';
+import type { ResolvedTheme } from './preferences.ts';
 
 /**
  * 컵 장면 렌더링. 정면 단면 뷰.
@@ -21,6 +22,7 @@ export interface SceneOptions {
   readonly running: boolean;
   /** 애니메이션 시간 (ms). 거품·물방울 위상에 쓴다. */
   readonly now: number;
+  readonly theme?: ResolvedTheme;
 }
 
 /** 컵 내부 좌우 단면 프로파일 (컬럼별 높이 편차). 1회 평활. */
@@ -53,21 +55,28 @@ function profile(cup: Cup): Float32Array {
 
 export function drawScene(o: SceneOptions): void {
   const { ctx, w, h, cup, flash, now } = o;
+  const light = o.theme === 'light';
 
   ctx.clearRect(0, 0, w, h);
 
-  // 배경: 위에서 내려오는 은은한 조명.
-  ctx.fillStyle = '#07080b';
+  // 배경: 위에서 내려오는 할로겐/자연광 조명.
+  ctx.fillStyle = light ? '#ede9e0' : '#08090c';
   ctx.fillRect(0, 0, w, h);
   const glow = ctx.createRadialGradient(w / 2, h * 0.16, 0, w / 2, h * 0.16, h * 0.72);
-  glow.addColorStop(0, 'rgba(74, 108, 148, 0.22)');
-  glow.addColorStop(0.55, 'rgba(30, 42, 58, 0.10)');
-  glow.addColorStop(1, 'rgba(7, 8, 11, 0)');
+  if (light) {
+    glow.addColorStop(0, 'rgba(255, 253, 248, 0.78)');
+    glow.addColorStop(0.55, 'rgba(232, 224, 208, 0.34)');
+    glow.addColorStop(1, 'rgba(237, 233, 224, 0)');
+  } else {
+    glow.addColorStop(0, 'rgba(240, 179, 84, 0.10)');
+    glow.addColorStop(0.55, 'rgba(42, 62, 78, 0.12)');
+    glow.addColorStop(1, 'rgba(8, 9, 12, 0)');
+  }
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
   if (flash > 0.001) {
-    ctx.fillStyle = `rgba(255, 72, 72, ${0.16 * flash})`;
+    ctx.fillStyle = light ? `rgba(198, 47, 53, ${0.14 * flash})` : `rgba(255, 107, 107, ${0.16 * flash})`;
     ctx.fillRect(0, 0, w, h);
   }
 
@@ -96,7 +105,7 @@ export function drawScene(o: SceneOptions): void {
   // 받침 그림자 (바닥에 닿는 느낌).
   ctx.save();
   const shadow = ctx.createRadialGradient(cx, botY + 4, 0, cx, botY + 4, wBot * 1.5);
-  shadow.addColorStop(0, 'rgba(0,0,0,0.72)');
+  shadow.addColorStop(0, light ? 'rgba(22, 42, 58, 0.28)' : 'rgba(0,0,0,0.72)');
   shadow.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = shadow;
   ctx.beginPath();
@@ -109,11 +118,19 @@ export function drawScene(o: SceneOptions): void {
 
   // 종이 몸통: 왼쪽은 그늘, 중앙은 밝게.
   const body = ctx.createLinearGradient(cx - wTop, 0, cx + wTop, 0);
-  body.addColorStop(0, 'rgba(180, 175, 164, 0.26)');
-  body.addColorStop(0.18, 'rgba(240, 236, 226, 0.16)');
-  body.addColorStop(0.42, 'rgba(255, 253, 247, 0.10)');
-  body.addColorStop(0.72, 'rgba(214, 208, 196, 0.15)');
-  body.addColorStop(1, 'rgba(150, 145, 134, 0.28)');
+  if (light) {
+    body.addColorStop(0, 'rgba(218, 212, 200, 0.96)');
+    body.addColorStop(0.18, 'rgba(248, 246, 240, 0.96)');
+    body.addColorStop(0.42, 'rgba(255, 254, 251, 0.98)');
+    body.addColorStop(0.72, 'rgba(235, 230, 220, 0.96)');
+    body.addColorStop(1, 'rgba(204, 198, 186, 0.96)');
+  } else {
+    body.addColorStop(0, 'rgba(180, 175, 164, 0.26)');
+    body.addColorStop(0.18, 'rgba(240, 236, 226, 0.16)');
+    body.addColorStop(0.42, 'rgba(255, 253, 247, 0.10)');
+    body.addColorStop(0.72, 'rgba(214, 208, 196, 0.15)');
+    body.addColorStop(1, 'rgba(150, 145, 134, 0.28)');
+  }
   ctx.fillStyle = body;
   ctx.fillRect(cx - wTop, topY, wTop * 2, cupH);
 
@@ -147,10 +164,17 @@ export function drawScene(o: SceneOptions): void {
     waterPath.closePath();
 
     const water = ctx.createLinearGradient(0, waterYAt(maxLevel), 0, botY);
-    water.addColorStop(0, 'rgba(122, 214, 255, 0.95)');
-    water.addColorStop(0.28, 'rgba(72, 172, 232, 0.94)');
-    water.addColorStop(0.72, 'rgba(34, 112, 176, 0.95)');
-    water.addColorStop(1, 'rgba(18, 68, 118, 0.96)');
+    if (light) {
+      water.addColorStop(0, 'rgba(40, 164, 212, 0.94)');
+      water.addColorStop(0.28, 'rgba(24, 134, 184, 0.94)');
+      water.addColorStop(0.72, 'rgba(13, 102, 146, 0.95)');
+      water.addColorStop(1, 'rgba(8, 78, 117, 0.96)');
+    } else {
+      water.addColorStop(0, 'rgba(122, 214, 255, 0.95)');
+      water.addColorStop(0.28, 'rgba(72, 172, 232, 0.94)');
+      water.addColorStop(0.72, 'rgba(34, 112, 176, 0.95)');
+      water.addColorStop(1, 'rgba(18, 68, 118, 0.96)');
+    }
     ctx.fillStyle = water;
     ctx.fill(waterPath);
 
@@ -158,7 +182,7 @@ export function drawScene(o: SceneOptions): void {
     ctx.save();
     ctx.clip(waterPath);
     const sheen = ctx.createLinearGradient(0, waterYAt(maxLevel), 0, waterYAt(maxLevel) + cupH * 0.1);
-    sheen.addColorStop(0, 'rgba(230, 250, 255, 0.34)');
+    sheen.addColorStop(0, light ? 'rgba(235, 250, 255, 0.5)' : 'rgba(230, 250, 255, 0.34)');
     sheen.addColorStop(1, 'rgba(230, 250, 255, 0)');
     ctx.fillStyle = sheen;
     const top = waterYAt(maxLevel);
@@ -170,7 +194,7 @@ export function drawScene(o: SceneOptions): void {
       const p = surface[i]!;
       const wob = Math.sin(now / 620 + i) * 1.8;
       const r = 1.1 + ((i * 7) % 3) * 0.6;
-      ctx.fillStyle = 'rgba(232, 250, 255, 0.5)';
+      ctx.fillStyle = light ? 'rgba(240, 252, 255, 0.65)' : 'rgba(232, 250, 255, 0.5)';
       ctx.beginPath();
       ctx.arc(p.x + wob, p.y + 3.5, r, 0, Math.PI * 2);
       ctx.fill();
@@ -179,7 +203,7 @@ export function drawScene(o: SceneOptions): void {
 
     // 수면 선.
     ctx.save();
-    ctx.strokeStyle = 'rgba(225, 248, 255, 0.8)';
+    ctx.strokeStyle = light ? 'rgba(8, 78, 117, 0.78)' : 'rgba(225, 248, 255, 0.8)';
     ctx.lineWidth = 1.6;
     ctx.stroke(waterPath);
     ctx.restore();
@@ -187,7 +211,7 @@ export function drawScene(o: SceneOptions): void {
 
   // 종이 접힘선.
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.055)';
+  ctx.strokeStyle = light ? 'rgba(36, 54, 70, 0.12)' : 'rgba(255,255,255,0.055)';
   ctx.lineWidth = 1;
   for (const f of [-0.62, -0.22, 0.22, 0.62]) {
     ctx.beginPath();
@@ -201,7 +225,7 @@ export function drawScene(o: SceneOptions): void {
 
   // 몸통 외곽선.
   ctx.save();
-  ctx.strokeStyle = 'rgba(255, 253, 247, 0.5)';
+  ctx.strokeStyle = light ? 'rgba(44, 62, 78, 0.62)' : 'rgba(255, 253, 247, 0.5)';
   ctx.lineWidth = 1.8;
   ctx.stroke(outline);
   ctx.restore();
@@ -210,15 +234,15 @@ export function drawScene(o: SceneOptions): void {
   ctx.save();
   ctx.beginPath();
   ctx.ellipse(cx, topY, wTop, rimH, 0, 0, Math.PI * 2);
-  ctx.fillStyle = 'rgba(255, 253, 247, 0.06)';
+  ctx.fillStyle = light ? 'rgba(255, 253, 248, 0.55)' : 'rgba(255, 253, 247, 0.06)';
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 253, 247, 0.78)';
+  ctx.strokeStyle = light ? 'rgba(36, 54, 70, 0.8)' : 'rgba(255, 253, 247, 0.78)';
   ctx.lineWidth = 2;
   ctx.stroke();
 
   ctx.beginPath();
   ctx.ellipse(cx, topY, wTop - 3, rimH - 1, 0, 0, Math.PI * 2);
-  ctx.strokeStyle = 'rgba(255, 253, 247, 0.22)';
+  ctx.strokeStyle = light ? 'rgba(36, 54, 70, 0.28)' : 'rgba(255, 253, 247, 0.22)';
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.restore();
@@ -234,7 +258,7 @@ export function drawScene(o: SceneOptions): void {
     const baseY = waterYAt(cup.base);
     ctx.save();
     ctx.setLineDash([7, 7]);
-    ctx.strokeStyle = 'rgba(255,255,255,0.13)';
+    ctx.strokeStyle = light ? 'rgba(15, 27, 36, 0.24)' : 'rgba(255,255,255,0.13)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, baseY);
@@ -252,13 +276,16 @@ function drawSpill(
   amount: number,
 ): void {
   const { ctx, w, now } = o;
+  const light = o.theme === 'light';
   // 수면이 높은 쪽에서 넘친다. tilt.x > 0 이면 +x(오른쪽)가 높다.
   const dir = o.tilt.x >= 0 ? 1 : -1;
   const edgeX = cx + dir * wTop;
 
   ctx.save();
   // 테두리를 타고 흐르는 자국.
-  ctx.strokeStyle = `rgba(140, 220, 255, ${0.22 + 0.3 * amount})`;
+  ctx.strokeStyle = light
+    ? `rgba(10, 122, 168, ${0.42 + 0.35 * amount})`
+    : `rgba(140, 220, 255, ${0.22 + 0.3 * amount})`;
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   ctx.moveTo(edgeX - dir * 2, topY + 1);
@@ -266,7 +293,7 @@ function drawSpill(
   ctx.stroke();
 
   // 떨어지는 물방울.
-  ctx.fillStyle = 'rgba(140, 220, 255, 0.9)';
+  ctx.fillStyle = light ? 'rgba(10, 122, 168, 0.92)' : 'rgba(140, 220, 255, 0.9)';
   for (let i = 0; i < 4; i++) {
     const phase = ((now / 430 + i * 0.27) % 1 + 1) % 1;
     const y = topY + 6 + phase * (20 + 52 * amount);
@@ -280,11 +307,16 @@ function drawSpill(
 
   // 경고 프레임.
   ctx.save();
-  ctx.strokeStyle = `rgba(255, 96, 96, ${0.35 + 0.35 * amount})`;
+  ctx.strokeStyle = light
+    ? `rgba(200, 50, 56, ${0.45 + 0.35 * amount})`
+    : `rgba(255, 96, 96, ${0.35 + 0.35 * amount})`;
   ctx.lineWidth = Math.max(1.5, w * 0.007 * amount);
   ctx.strokeRect(w * 0.004, 0.004 * w, w - w * 0.008, o.h - 0.008 * w);
   ctx.restore();
 }
+
+// Reserves margin for the 9.5px danger ring plus its 1.8px stroke so edges never clip.
+export const GAUGE_PADDING = 12;
 
 /** 현재 기울기 게이지 (원 + 점). */
 export function drawGauge(
@@ -293,10 +325,12 @@ export function drawGauge(
   y: number,
   r: number,
   tilt: Tilt,
+  theme: ResolvedTheme = 'dark',
 ): void {
+  const light = theme === 'light';
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.16)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = light ? '#6d6b64' : '#767b87';
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.stroke();
@@ -306,7 +340,8 @@ export function drawGauge(
   const px = mag > 1e-6 ? (tilt.x / mag) * clamped : 0;
   const py = mag > 1e-6 ? (tilt.y / mag) * clamped : 0;
 
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
+  ctx.strokeStyle = light ? 'rgba(80, 84, 93, 0.40)' : 'rgba(184, 179, 169, 0.35)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x - r, y);
   ctx.lineTo(x + r, y);
@@ -314,10 +349,27 @@ export function drawGauge(
   ctx.lineTo(x, y + r);
   ctx.stroke();
 
-  ctx.fillStyle = clamped > 0.7 ? '#ff6b6b' : clamped > 0.4 ? '#ffd166' : '#6fd8ff';
+  const dotX = x + px * r;
+  const dotY = y + py * r;
+  const danger = clamped > 0.7;
+  const dotColor = danger
+    ? (light ? '#c62f35' : '#ff6b6b')
+    : clamped > 0.4
+      ? (light ? '#a65a00' : '#f0b354')
+      : (light ? '#00678c' : '#63d2f3');
+
+  ctx.fillStyle = dotColor;
   ctx.beginPath();
-  ctx.arc(x + px * r, y + py * r, 5, 0, Math.PI * 2);
+  ctx.arc(dotX, dotY, danger ? 6 : 5, 0, Math.PI * 2);
   ctx.fill();
+
+  if (danger) {
+    ctx.strokeStyle = dotColor;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(dotX, dotY, 9.5, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -330,22 +382,32 @@ export function drawLevelDial(
   ctx: CanvasRenderingContext2D,
   size: number,
   stable: number,
+  theme: ResolvedTheme = 'dark',
 ): void {
+  const light = theme === 'light';
   const cx = size / 2;
   const cy = size / 2;
   const r = size / 2 - 10;
 
-  ctx.clearRect(0, 0, size, size);
+  if (ctx.canvas) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  } else {
+    ctx.clearRect(0, 0, size, size);
+  }
 
   ctx.save();
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = light ? '#6d6b64' : '#767b87';
+  ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.stroke();
 
   // 중심 십자.
-  ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+  ctx.strokeStyle = light ? 'rgba(80, 84, 93, 0.36)' : 'rgba(184, 179, 169, 0.30)';
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cx - r, cy);
   ctx.lineTo(cx + r, cy);
@@ -354,8 +416,10 @@ export function drawLevelDial(
   ctx.stroke();
 
   // 안정도 링.
-  ctx.strokeStyle = stable > 0.8 ? 'rgba(111,216,255,0.85)' : 'rgba(255,209,102,0.8)';
-  ctx.lineWidth = 3;
+  ctx.strokeStyle = stable > 0.8
+    ? (light ? '#00678c' : '#63d2f3')
+    : (light ? '#a65a00' : '#f0b354');
+  ctx.lineWidth = 3.5;
   ctx.beginPath();
   ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * stable);
   ctx.stroke();

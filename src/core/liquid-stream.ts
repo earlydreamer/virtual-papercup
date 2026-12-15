@@ -29,18 +29,19 @@ export function fragmentRoundness(age: number): number {
 }
 
 /** 연결 메시와 분리 메시가 동일한 표시 중심선을 사용합니다. */
-export function parcelCenter(lane: Parcel[], j: number): Vec3 {
-  const p = lane[j]!, center = vec();
+export function parcelCenter(lane: Parcel[], j: number, out: Vec3 = vec()): Vec3 {
+  const p = lane[j]!;
+  out.x = 0; out.y = 0; out.z = 0;
   let weight = 0;
   for (let offset = -2; offset <= 2; offset++) {
     const q = lane[j + offset];
     if (!q || q.chain !== p.chain || (j === 0 && offset !== 0)) continue;
     const w = offset === 0 ? 6 : Math.abs(offset) === 1 ? 4 : 1;
-    center.x += q.position.x * w; center.y += q.position.y * w; center.z += q.position.z * w;
+    out.x += q.position.x * w; out.y += q.position.y * w; out.z += q.position.z * w;
     weight += w;
   }
-  center.x /= weight; center.y /= weight; center.z /= weight;
-  return center;
+  out.x /= weight; out.y /= weight; out.z /= weight;
+  return out;
 }
 
 /** 분리 직후의 변형이 감쇠하며 둥글어집니다. 이동 속도로 방울을 늘이지 않습니다. */
@@ -95,8 +96,19 @@ export function streamSources(tilt: Tilt, flow: Float32Array, head: Float32Array
   }).sort((a, b) => b.rate - a.rate).slice(0, MAX_STREAMS);
 }
 
+export interface ParcelSection {
+  width: number;
+  depth: number;
+  bend: number;
+  breakup: number;
+  pinched: boolean;
+}
+
 /** 입구의 폭이 빠르게 모인 뒤, 목이 불규칙하게 좁아지며 분열합니다. */
-export function parcelSection(p: Parcel): { width: number; depth: number; bend: number; breakup: number; pinched: boolean } {
+export function parcelSection(
+  p: Parcel,
+  out: ParcelSection = { width: 0, depth: 0, bend: 0, breakup: 0, pinched: false },
+): ParcelSection {
   const gather = Math.exp(-p.age * 21);
   const breakup = Math.max(0, Math.min(1, (p.age / p.breakupAge - 0.58) / 0.42));
   const ripple = Math.sin(p.phase + p.age * 17) * 0.11 + Math.sin(p.phase * 0.43 - p.age * 29) * 0.07;
@@ -106,7 +118,12 @@ export function parcelSection(p: Parcel): { width: number; depth: number; bend: 
   const pinched = breakup > 0.9 && instability > 0.86;
   const width = (p.radius + Math.max(0, Math.sin(p.halfArc) * 1.025 - p.radius) * gather) * neck;
   const depth = Math.max(0.006, p.radius * p.radius / Math.max(width, 0.01)) * neck * neck;
-  return { width, depth, bend: gather, breakup, pinched };
+  out.width = width;
+  out.depth = depth;
+  out.bend = gather;
+  out.breakup = breakup;
+  out.pinched = pinched;
+  return out;
 }
 
 /** 고정 시간 간격으로 방출된 물의 위치·속도를 보존하는 시각용 유출 모델입니다. */

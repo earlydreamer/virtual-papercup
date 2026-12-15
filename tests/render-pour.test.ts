@@ -103,3 +103,147 @@ test('빠르게 이동하는 독립 방울도 분리 후 구형에 가까운 비
   matrix.decompose(new THREE.Vector3(), new THREE.Quaternion(), scale);
   assert.ok(Math.max(scale.x, scale.y, scale.z) / Math.min(scale.x, scale.y, scale.z) < 1.1);
 });
+
+test('바닥 물자국과 파문은 외곽이 0으로 페이드되는 alphaMap을 사용한다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene);
+  renderer.simulation.emit({ x: 0.3, y: 0.4, z: 0 }, { x: 0.1, y: -3, z: 0 }, 0.04);
+  for (let i = 0; i < 12; i++) {
+    renderer.simulation.update({ x: 0, y: 0 }, [], 1 / 60);
+    renderer.draw(1 / 60, 720);
+  }
+  const wetMesh = scene.children.find(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh
+      && child.visible
+      && child.material instanceof THREE.MeshPhysicalMaterial
+      && child.material.alphaMap !== null,
+  );
+  const ringMesh = scene.children.find(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh
+      && child.material instanceof THREE.MeshBasicMaterial
+      && child.material.alphaMap !== null,
+  );
+  assert.ok(wetMesh && wetMesh.material instanceof THREE.MeshPhysicalMaterial);
+  assert.ok(ringMesh && ringMesh.material instanceof THREE.MeshBasicMaterial);
+
+  const wetTex = wetMesh.material.alphaMap as THREE.DataTexture;
+  const wetData = wetTex.image.data as Uint8Array;
+  const wetSize = wetTex.image.width;
+  const wetCenterIdx = (Math.floor(wetSize / 2) * wetSize + Math.floor(wetSize / 2)) * 4;
+  // Center is fully opaque (255), outer corners fade strictly to 0.
+  assert.equal(wetData[wetCenterIdx], 255);
+  assert.equal(wetData[0], 0);
+  assert.equal(wetData[(wetSize - 1) * 4], 0);
+
+  const ringTex = ringMesh.material.alphaMap as THREE.DataTexture;
+  const ringData = ringTex.image.data as Uint8Array;
+  const ringSize = ringTex.image.width;
+  const ringCenterIdx = (Math.floor(ringSize / 2) * ringSize + Math.floor(ringSize / 2)) * 4;
+  // Ring peak is bright near radius 0.8 while center and outer corner stay near 0.
+  assert.equal(ringData[0], 0);
+  assert.ok((ringData[ringCenterIdx] ?? 255) < 5);
+  assert.ok(Array.from(ringData).some((v) => v >= 230));
+});
+
+test('setTheme 호출 시 바닥 물자국 색상과 최대 불투명도가 테마에 맞게 전환된다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene);
+  for (let step = 0; step < 30; step++) {
+    renderer.simulation.emit({ x: 0.4, y: 0.1, z: 0 }, { x: 0, y: -6, z: 0 }, 0.05);
+    renderer.simulation.update({ x: 0, y: 0 }, [], 0.04);
+    renderer.draw(0.04, 720);
+  }
+  const wetMesh = scene.children.find(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh
+      && child.visible
+      && child.material instanceof THREE.MeshPhysicalMaterial
+      && child.material.alphaMap !== null,
+  );
+  assert.ok(wetMesh && wetMesh.material instanceof THREE.MeshPhysicalMaterial);
+  const darkHex = wetMesh.material.color.getHexString();
+  wetMesh.material.opacity = 0.48;
+
+  renderer.setTheme('light');
+  assert.notEqual(wetMesh.material.color.getHexString(), darkHex);
+  assert.ok(wetMesh.material.opacity <= 0.36);
+
+  renderer.setTheme('dark');
+  assert.equal(wetMesh.material.color.getHexString(), darkHex);
+});
+
+test('분리된 fragment는 구형 전환 완료 후 이동·슬롯 회전 뒤에도 방사형 구 법선을 유지한다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene), sim = renderer.simulation;
+  const step = 1 / 90 / FLIGHT_TIME_SCALE;
+
+  const spawnFragment = (angle: number) => {
+    sim.update({ x: Math.cos(angle), y: Math.sin(angle) }, [{
+      angle, halfArc: 0.6, rate: 0.12, velocity: { x: Math.cos(angle), y: 0, z: Math.sin(angle) },
+    }], step * 6);
+    const neck = sim.lanes[0]![2]!;
+    neck.phase = 0.9;
+    neck.age = neck.breakupAge * 0.99;
+    sim.update({ x: Math.cos(angle), y: Math.sin(angle) }, [], step);
+  };
+
+  spawnFragment(0);
+  const first = sim.fragments[0]!;
+  first.age = 0.045 * FLIGHT_TIME_SCALE;
+  renderer.draw(0, 720);
+
+  spawnFragment(Math.PI / 2);
+  const second = sim.fragments[1]!;
+  second.age = 0.045 * FLIGHT_TIME_SCALE;
+  renderer.draw(0, 720);
+
+  // Shift the first fragment out so the second shifts down to slot 0.
+  sim.fragments.shift();
+  second.position.x += 0.25;
+  second.position.y -= 0.4;
+  second.position.z += 0.15;
+  renderer.draw(0, 720);
+
+  const fragment = scene.getObjectByName('liquid-fragment') as THREE.Mesh;
+  const positions = fragment.geometry.getAttribute('position');
+  const normals = fragment.geometry.getAttribute('normal');
+  for (let j = 0; j < FRAGMENT_RINGS * 24; j++) {
+    const dx = positions.getX(j) - second.position.x;
+    const dy = positions.getY(j) - second.position.y;
+    const dz = positions.getZ(j) - second.position.z;
+    const distance = Math.hypot(dx, dy, dz);
+    assert.ok(Math.abs(distance - second.radius) < 1e-6);
+    const nx = normals.getX(j), ny = normals.getY(j), nz = normals.getZ(j);
+    assert.ok(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz));
+    assert.ok(Math.abs(nx * nx + ny * ny + nz * nz - 1) < 1e-5);
+    const dot = (dx * nx + dy * ny + dz * nz) / distance;
+    assert.ok(dot > 0.999, `expected outward radial normal, got dot=${dot}`);
+  }
+});
+
+test('닫힌 fragment 메시는 모든 인접 비퇴화 삼각형의 공유 변이 서로 반대 방향이다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene), sim = renderer.simulation;
+  const step = 1 / 90 / FLIGHT_TIME_SCALE;
+  sim.update({ x: 1, y: 0 }, [{ angle: 0, halfArc: 0.6, rate: 0.12, velocity: { x: 1, y: 0, z: 0 } }], step * 6);
+  const neck = sim.lanes[0]![2]!;
+  neck.phase = 0.9;
+  neck.age = neck.breakupAge * 0.99;
+  sim.update({ x: 1, y: 0 }, [], step);
+  renderer.draw(0, 720);
+
+  const fragment = scene.getObjectByName('liquid-fragment') as THREE.Mesh;
+  const index = fragment.geometry.index!.array as Uint16Array;
+  const edgeCounts = new Map<string, number>();
+  for (let i = 0; i < fragment.geometry.drawRange.count; i += 3) {
+    const a = index[i]!, b = index[i + 1]!, c = index[i + 2]!;
+    for (const [u, v] of [[a, b], [b, c], [c, a]] as const) {
+      const key = `${u}->${v}`;
+      edgeCounts.set(key, (edgeCounts.get(key) ?? 0) + 1);
+    }
+  }
+  for (const [edge, count] of edgeCounts) {
+    assert.equal(count, 1, `duplicate directed edge ${edge}`);
+    const [u, v] = edge.split('->');
+    assert.equal(edgeCounts.get(`${v}->${u}`), 1, `missing opposite edge for ${edge}`);
+  }
+});

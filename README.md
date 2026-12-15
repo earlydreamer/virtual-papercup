@@ -40,17 +40,17 @@
 
 ## 설정
 
-측정 중 왼쪽 위 **설정**을 누르면 시간과 물의 움직임이 잠시 멈추고, **완료**나 **닫고 계속하기**, 닫기 버튼, Esc 키로 닫으면 이어집니다. 측정 중 화면 아래의 **물 설정** 버튼으로 물 옵션에 바로 갈 수 있습니다.
+측정 중 왼쪽 위 **설정**을 누르면 시간과 물의 움직임이 잠시 멈추고, 아래 **닫고 계속하기** 버튼이나 배경 클릭, Esc 키로 닫으면 이어집니다. 측정 중 화면 아래의 **물 설정** 버튼으로 물 옵션에 바로 갈 수 있습니다.
 
 | 분류 | 선택할 수 있는 옵션 |
 | --- | --- |
-| 화면 | 2D·3D 모드, 3D 선명도 3단계, 프레임 제한(`30fps`·`60fps`·`제한 없음`), 시점 고정, 시점 초기화, 기울기 표시, FPS 표시 |
+| 화면 | 테마(다크·라이트·시스템), 2D·3D 모드, 3D 선명도 3단계, 프레임 제한(`30fps`·`60fps`·`제한 없음`), 시점 고정, 시점 초기화, 기울기 표시, FPS 표시 |
 | 다음 측정의 물 | 시작 높이 30~92%, 물 높이 유지, 현재 컵에도 이 높이 적용 |
 | 알림 | 소리 켜기·끄기와 소리 확인, 지원 브라우저에서 진동 켜기·끄기 |
 
 물 설정은 다음 시작에 적용됩니다. 측정 중인 컵의 물 높이를 바로 바꾸려면 **현재 컵에도 이 높이 적용**을 누릅니다. 이때 넘침 기록은 이어집니다.
 
-화면과 알림 선택값은 같은 브라우저에 자동 저장됩니다. **화면·알림 기본값 복원**을 누르면 화면(그래픽·선명도·프레임 제한·시점 고정·기울기·FPS)과 알림 옵션을 기본값으로 되돌리고 시점을 초기화합니다. 물 설정과 측정 기록은 유지됩니다. 저장소를 사용할 수 없는 환경에서는 현재 페이지에만 적용되며 설정 패널에 안내합니다.
+화면과 알림 선택값은 같은 브라우저에 자동 저장됩니다. **화면·알림 기본값 복원**을 누르면 화면(테마·그래픽·선명도·프레임 제한·시점 고정·기울기·FPS)과 알림 옵션을 기본값으로 되돌리고 시점을 초기화합니다. 물 설정과 측정 기록은 유지됩니다. 저장소를 사용할 수 없는 환경에서는 현재 페이지에만 적용되며 설정 패널에 안내합니다.
 
 ## 직접 실행하기
 
@@ -82,7 +82,7 @@ Android·iOS 네이티브 셸과 앱 서명 설정은 비공개 모바일 저장
 
 이 저장소는 Source-Available 조건으로 공개합니다. 열람, 개인 학습, 로컬 실행만 허용되며, 수정, 재배포, 상업적 이용에는 사전 허가가 필요합니다. 자세한 조건은 [LICENSE](LICENSE)에서, 포함된 오픈소스 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에서 확인할 수 있습니다.
 
-[version-shield]: https://img.shields.io/badge/버전-v0.1.1-6fd8ff?style=flat-square
+[version-shield]: https://img.shields.io/badge/버전-v0.2.0-6fd8ff?style=flat-square
 [checks-shield]: https://img.shields.io/github/actions/workflow/status/earlydreamer/virtual-papercup/ci.yml?branch=main&style=flat-square&label=%EA%B2%80%EC%82%AC
 [repo-url]: https://github.com/earlydreamer/virtual-papercup
 [checks-url]: https://github.com/earlydreamer/virtual-papercup/actions/workflows/ci.yml
