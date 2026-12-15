@@ -15,6 +15,7 @@ interface ThemePourStyle {
   readonly wetMaxOpacity: number;
   readonly wetRoughness: number;
   readonly wetClearcoat: number;
+  readonly wetEnvMapIntensity: number;
   readonly ringColor: string;
   readonly ringMaxOpacity: number;
   readonly sprayColor: readonly [number, number, number];
@@ -22,26 +23,28 @@ interface ThemePourStyle {
 
 const THEME_POUR_STYLES: Record<ResolvedTheme, ThemePourStyle> = {
   dark: {
-    wetColor: '#254e5d',
+    wetColor: '#2a2f37',
     wetInitialOpacity: 0.16,
     wetStepOpacity: 0.012,
-    wetMaxOpacity: 0.48,
-    wetRoughness: 0.08,
-    wetClearcoat: 0.92,
-    ringColor: '#aed6e0',
-    ringMaxOpacity: 0.22,
-    sprayColor: [0.62, 0.77, 0.79],
+    wetMaxOpacity: 0.34,
+    wetRoughness: 0.04,
+    wetClearcoat: 1.0,
+    wetEnvMapIntensity: 1.4,
+    ringColor: '#c5cbd1',
+    ringMaxOpacity: 0.18,
+    sprayColor: [0.76, 0.79, 0.82],
   },
   light: {
-    wetColor: '#487990',
-    wetInitialOpacity: 0.16,
-    wetStepOpacity: 0.012,
-    wetMaxOpacity: 0.42,
-    wetRoughness: 0.06,
-    wetClearcoat: 0.95,
-    ringColor: '#356f8a',
-    ringMaxOpacity: 0.26,
-    sprayColor: [0.30, 0.56, 0.68],
+    wetColor: '#7e776a',
+    wetInitialOpacity: 0.14,
+    wetStepOpacity: 0.01,
+    wetMaxOpacity: 0.36,
+    wetRoughness: 0.05,
+    wetClearcoat: 1.0,
+    wetEnvMapIntensity: 1.1,
+    ringColor: '#948d80',
+    ringMaxOpacity: 0.22,
+    sprayColor: [0.70, 0.72, 0.73],
   },
 };
 
@@ -168,7 +171,8 @@ export class PourRenderer {
       scene.add(ring);
       const patch = new THREE.Mesh(wetGeometry, new THREE.MeshPhysicalMaterial({
         color: this.themeStyle.wetColor, alphaMap: wetAlphaMap, transparent: true, opacity: 0,
-        roughness: this.themeStyle.wetRoughness, clearcoat: this.themeStyle.wetClearcoat, depthWrite: false,
+        roughness: this.themeStyle.wetRoughness, clearcoat: this.themeStyle.wetClearcoat,
+        envMapIntensity: this.themeStyle.wetEnvMapIntensity, depthWrite: false,
       }));
       patch.rotation.x = -Math.PI / 2;
       patch.visible = false;
@@ -188,6 +192,7 @@ export class PourRenderer {
       patch.material.color.set(style.wetColor);
       patch.material.roughness = style.wetRoughness;
       patch.material.clearcoat = style.wetClearcoat;
+      patch.material.envMapIntensity = style.wetEnvMapIntensity;
       if (patch.visible && patch.material.opacity > style.wetMaxOpacity) {
         patch.material.opacity = style.wetMaxOpacity;
       }

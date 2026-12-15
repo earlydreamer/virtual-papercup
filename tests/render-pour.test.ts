@@ -161,11 +161,11 @@ test('setTheme 호출 시 바닥 물자국 색상과 최대 불투명도가 테�
   );
   assert.ok(wetMesh && wetMesh.material instanceof THREE.MeshPhysicalMaterial);
   const darkHex = wetMesh.material.color.getHexString();
-  wetMesh.material.opacity = 0.46;
+  wetMesh.material.opacity = 0.48;
 
   renderer.setTheme('light');
   assert.notEqual(wetMesh.material.color.getHexString(), darkHex);
-  assert.ok(wetMesh.material.opacity <= 0.42);
+  assert.ok(wetMesh.material.opacity <= 0.36);
 
   renderer.setTheme('dark');
   assert.equal(wetMesh.material.color.getHexString(), darkHex);
