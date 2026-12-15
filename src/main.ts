@@ -3,7 +3,7 @@ import { calibrate, LowPassTilt, tiltFrom, GRAVITY } from './core/attitude.ts';
 import type { Calibration } from './core/attitude.ts';
 import type { MotionSample, Tilt } from './core/types.ts';
 import { rotateTiltByYaw, sensorTiltToScene } from './scene-coordinates.ts';
-import { drawGauge, drawLevelDial, drawScene } from './render.ts';
+import { drawGauge, drawLevelDial, drawScene, GAUGE_PADDING } from './render.ts';
 import type { CupRenderer3D } from './render-3d.ts';
 import { initAudio, playSpill, playStart } from './audio.ts';
 import { platform } from './platform.ts';
@@ -151,9 +151,11 @@ function resize(): void {
   canvas.width = Math.round(rect.width * dpr);
   canvas.height = Math.round(rect.height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const gs = gaugeCanvas.getBoundingClientRect();
-  gaugeWidth = gs.width || 88;
-  gaugeHeight = gs.height || 88;
+  gaugeWidth = gaugeCanvas.clientWidth || 88;
+  gaugeHeight = gaugeCanvas.clientHeight || 88;
+  gaugeCanvas.width = Math.round(gaugeWidth * dpr);
+  gaugeCanvas.height = Math.round(gaugeHeight * dpr);
+  gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   renderer3d?.resize(rect.width, rect.height);
   renderBudget.invalidate();
 }
@@ -767,8 +769,18 @@ function frame(t: number): void {
 
   if (mode === 'running' && preferences.showGauge) {
     gaugeCanvas.style.opacity = '1';
-    gctx.clearRect(0, 0, gaugeWidth, gaugeHeight);
-    drawGauge(gctx, gaugeWidth / 2, gaugeHeight / 2, Math.min(gaugeWidth, gaugeHeight) / 2 - 6, smoothed, resolvedTheme);
+    gctx.save();
+    gctx.setTransform(1, 0, 0, 1, 0, 0);
+    gctx.clearRect(0, 0, gaugeCanvas.width, gaugeCanvas.height);
+    gctx.restore();
+    drawGauge(
+      gctx,
+      gaugeWidth / 2,
+      gaugeHeight / 2,
+      Math.max(0, Math.min(gaugeWidth, gaugeHeight) / 2 - GAUGE_PADDING),
+      smoothed,
+      resolvedTheme,
+    );
   } else {
     gaugeCanvas.style.opacity = '0';
   }

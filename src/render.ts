@@ -315,6 +315,9 @@ function drawSpill(
   ctx.restore();
 }
 
+// Reserves margin for the 9.5px danger ring plus its 1.8px stroke so edges never clip.
+export const GAUGE_PADDING = 12;
+
 /** 현재 기울기 게이지 (원 + 점). */
 export function drawGauge(
   ctx: CanvasRenderingContext2D,
