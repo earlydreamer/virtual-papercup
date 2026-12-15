@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   calibrate,
+  measureStability,
   tiltFrom,
   tiltAngleDeg,
   LowPassTilt,
@@ -144,6 +145,54 @@ test('LowPassTilt: 첫 샘플은 그대로, 이후는 alpha 만큼 접근', () =
   assert.deepEqual(lp.push({ x: 1, y: 0 }), { x: 1, y: 0 });
   const next = lp.push({ x: 0, y: 0 });
   assert.ok(Math.abs(next.x - 0.5) < 1e-9);
+});
+
+test('measureStability: 유한 샘플이 3개 미만이면 null 을 반환한다', () => {
+  assert.equal(measureStability([]), null);
+  assert.equal(measureStability([REST, REST]), null);
+  assert.equal(measureStability([REST, REST, sample(NaN, 0, GRAVITY), sample(0, Infinity, GRAVITY)]), null);
+  assert.ok(measureStability([REST, REST, sample(Number.NaN, 0, GRAVITY), REST]) !== null);
+});
+
+test('measureStability: 정지 미세 노이즈에서는 높은 안정도를 유지한다', () => {
+  const samples = Array.from({ length: 16 }, (_, i) =>
+    sample(i % 2 === 0 ? 0.03 : -0.03, i % 2 === 0 ? -0.02 : 0.02, GRAVITY, i * 16.7),
+  );
+  const stab = measureStability(samples);
+  assert.ok(stab !== null && stab > 0.92, `got ${stab}`);
+});
+
+test('measureStability: 단발 탭 스파이크가 섞여도 0 으로 포화되지 않는다', () => {
+  const samples = Array.from({ length: 16 }, (_, i) =>
+    i < 2
+      ? sample(3.0, -1.5, GRAVITY, i * 16.7)
+      : sample(i % 2 === 0 ? 0.02 : -0.02, 0, GRAVITY, i * 16.7),
+  );
+  const stab = measureStability(samples);
+  assert.ok(stab !== null && stab > 0.85, `got ${stab}`);
+});
+
+test('measureStability: 기존 컷오프 수준의 손떨림에서도 0% 로 얼지 않고 중간 구간을 유지한다', () => {
+  const samples = Array.from({ length: 16 }, (_, i) =>
+    sample(i % 2 === 0 ? 0.45 : -0.45, 0, GRAVITY, i * 16.7),
+  );
+  const stab = measureStability(samples);
+  assert.ok(stab !== null && stab >= 0.25 && stab <= 0.75, `got ${stab}`);
+});
+
+test('measureStability: 심한 흔들림에서는 낮아지되 0 보다 크며 강도순으로 단조 감소한다', () => {
+  const still = measureStability(
+    Array.from({ length: 16 }, (_, i) => sample(i % 2 === 0 ? 0.03 : -0.03, 0, GRAVITY, i * 16.7)),
+  );
+  const moderate = measureStability(
+    Array.from({ length: 16 }, (_, i) => sample(i % 2 === 0 ? 0.45 : -0.45, 0, GRAVITY, i * 16.7)),
+  );
+  const heavy = measureStability(
+    Array.from({ length: 16 }, (_, i) => sample(i % 2 === 0 ? 1.8 : -1.8, 0, GRAVITY, i * 16.7)),
+  );
+  assert.ok(still !== null && moderate !== null && heavy !== null);
+  assert.ok(heavy > 0 && heavy < 0.8, `heavy=${heavy}`);
+  assert.ok(still > moderate && moderate > heavy, `still=${still}, moderate=${moderate}, heavy=${heavy}`);
 });
 
 // --- 컵 물리 ---

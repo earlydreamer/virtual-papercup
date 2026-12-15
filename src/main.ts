@@ -1,5 +1,5 @@
 import { Cup } from './core/cup.ts';
-import { calibrate, LowPassTilt, tiltFrom, GRAVITY } from './core/attitude.ts';
+import { calibrate, LowPassTilt, measureStability, tiltFrom, GRAVITY } from './core/attitude.ts';
 import type { Calibration } from './core/attitude.ts';
 import type { MotionSample, Tilt } from './core/types.ts';
 import { rotateTiltByYaw, sensorTiltToScene } from './scene-coordinates.ts';
@@ -100,6 +100,7 @@ let mode: Mode = 'idle';
 let levelReturnCard: 'intro' | 'result' = 'intro';
 let levelStart = 0;
 let levelSamples: MotionSample[] = [];
+let levelStabilityDisplay: number | null = null;
 let lastSample: MotionSample | null = null;
 let lastT = 0;
 const renderBudget = new RenderBudget();
@@ -498,30 +499,6 @@ function fmtClock(ms: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function getStability(samples: readonly MotionSample[]): number {
-  if (samples.length < 5) return 0;
-  const recent = samples.slice(-24);
-  const n = recent.length;
-  let mx = 0;
-  let my = 0;
-  let mz = 0;
-  for (const s of recent) {
-    mx += s.acc.x;
-    my += s.acc.y;
-    mz += s.acc.z;
-  }
-  mx /= n;
-  my /= n;
-  mz /= n;
-  let sum = 0;
-  for (const s of recent) {
-    sum += Math.hypot(s.acc.x - mx, s.acc.y - my, s.acc.z - mz);
-  }
-  const sd = sum / n;
-  // 0.35 m/s² 정도 흔들리면 안정도 0 으로 본다.
-  return Math.max(0, Math.min(1, 1 - sd / 0.35));
-}
-
 // --- 세션 절차 ---
 
 function beginLeveling(): void {
@@ -530,6 +507,7 @@ function beginLeveling(): void {
   mode = 'leveling';
   levelStart = performance.now();
   levelSamples = [];
+  levelStabilityDisplay = null;
   calibration = null;
   lastSample = null;
   pointerTilt = null;
@@ -539,6 +517,7 @@ function beginLeveling(): void {
   elCountdown.textContent = `${(LEVEL_MS / 1000).toFixed(1)}s`;
   elProgress.style.width = '0%';
   elLevelHint.textContent = sensorReady ? '측정 중…' : '센서 없이 체험 모드로 진행합니다';
+  drawLevelDial(lctx, 140, 0, resolvedTheme);
   showCard('level', must<HTMLElement>('#levelTitle'));
 }
 
@@ -681,13 +660,27 @@ function frame(t: number): void {
       elProgress.style.width = `${p * 100}%`;
       elCountdown.textContent = `${Math.max(0, (LEVEL_MS - elapsed) / 1000).toFixed(1)}s`;
 
-      const stab = sensorReady ? getStability(levelSamples) : 1;
-      elStability.textContent = `${Math.round(stab * 100)}%`;
-      drawLevelDial(lctx, 140, stab, resolvedTheme);
-
-      if (sensorReady) {
-        elLevelHint.textContent =
-          stab > 0.8 ? '좋습니다. 그대로 유지하세요' : '차가 흔들리고 있습니다. 정지 상태를 유지하세요';
+      if (!sensorReady) {
+        elStability.textContent = '100%';
+        drawLevelDial(lctx, 140, 1, resolvedTheme);
+      } else {
+        const rawStab = measureStability(levelSamples);
+        if (rawStab === null) {
+          elStability.textContent = '—';
+          drawLevelDial(lctx, 140, 0, resolvedTheme);
+          elLevelHint.textContent = !platform.requiresRealMotion && elapsed >= 400
+            ? '센서 응답이 없어 기본 자세로 준비하고 있습니다…'
+            : '센서 신호를 확인하고 있습니다…';
+        } else {
+          levelStabilityDisplay = levelStabilityDisplay === null
+            ? rawStab
+            : levelStabilityDisplay + (rawStab - levelStabilityDisplay) * 0.28;
+          const shown = levelStabilityDisplay;
+          elStability.textContent = `${Math.round(shown * 100)}%`;
+          drawLevelDial(lctx, 140, shown, resolvedTheme);
+          elLevelHint.textContent =
+            shown > 0.8 ? '좋습니다. 그대로 유지하세요' : '차가 흔들리고 있습니다. 정지 상태를 유지하세요';
+        }
       }
 
       smoothed = lp.push({ x: 0, y: 0 });
@@ -843,6 +836,7 @@ document.addEventListener('visibilitychange', () => {
   }
   if (mode === 'leveling') {
     levelSamples = [];
+    levelStabilityDisplay = null;
     levelStart = performance.now();
   }
 });

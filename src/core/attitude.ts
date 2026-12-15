@@ -181,6 +181,53 @@ export function tiltMagnitude(t: Tilt): number {
   return Math.hypot(t.x, t.y);
 }
 
+const STABILITY_MIN_SAMPLES = 3;
+const STABILITY_WINDOW = 16;
+const STABILITY_HALF_SD = 0.45;
+const STABILITY_EXPONENT = 1.5;
+
+/**
+ * Computes leveling stability (0..1) from recent finite accelerometer samples,
+ * returning null until enough samples arrive so startup wait is not shown as 0%.
+ */
+export function measureStability(samples: readonly MotionSample[]): number | null {
+  const recent: MotionSample[] = [];
+  for (let i = samples.length - 1; i >= 0 && recent.length < STABILITY_WINDOW; i--) {
+    const s = samples[i]!;
+    if (Number.isFinite(s.acc.x) && Number.isFinite(s.acc.y) && Number.isFinite(s.acc.z)) {
+      recent.push(s);
+    }
+  }
+  if (recent.length < STABILITY_MIN_SAMPLES) return null;
+
+  const xs = recent.map((s) => s.acc.x);
+  const ys = recent.map((s) => s.acc.y);
+  const zs = recent.map((s) => s.acc.z);
+  const mx = median(xs);
+  const my = median(ys);
+  const mz = median(zs);
+
+  const devs = recent
+    .map((s) => Math.hypot(s.acc.x - mx, s.acc.y - my, s.acc.z - mz))
+    .sort((a, b) => a - b);
+
+  // Exclude top single-tap spikes when enough samples exist before computing mean deviation.
+  const trim = devs.length >= 6 ? Math.floor(devs.length * 0.15) : 0;
+  const kept = devs.length - trim;
+  let sum = 0;
+  for (let i = 0; i < kept; i++) sum += devs[i]!;
+  const sd = sum / kept;
+
+  const raw = 1 / (1 + Math.pow(sd / STABILITY_HALF_SD, STABILITY_EXPONENT));
+  return Math.max(0, Math.min(1, raw));
+}
+
+function median(values: number[]): number {
+  const sorted = values.slice().sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) * 0.5;
+}
+
 // --- 벡터 유틸 ---
 
 function dot(a: Vec3, b: Vec3): number {
