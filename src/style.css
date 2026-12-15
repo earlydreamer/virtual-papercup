@@ -164,29 +164,6 @@ body {
 }
 .settings-header .eyebrow { margin: 0 0 5px; letter-spacing: 0.04em; font-size: 12px; }
 .settings-header h2 { margin: 0; font-size: 24px; letter-spacing: -0.03em; }
-.icon-button {
-  position: relative;
-  overflow: hidden;
-  min-width: 44px;
-  min-height: 44px;
-  border: 1px solid #ffffff24;
-  border-radius: 50%;
-  color: var(--fg);
-  background: #ffffff08;
-  font: inherit;
-  cursor: pointer;
-  transition:
-    transform 200ms var(--ease-spring),
-    background-color 150ms ease,
-    border-color 150ms ease;
-}
-.icon-button:active:not(:disabled),
-.icon-button.is-pressed:not(:disabled) {
-  transform: scale(0.88) rotate(90deg);
-  background: rgba(255, 255, 255, 0.22);
-  border-color: rgba(111, 216, 255, 0.5);
-  transition-duration: 80ms;
-}
 .settings-content { padding: 0 24px 22px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; }
 .settings-intro { margin: 18px 0 4px; color: #b7c9d6; font-size: 13px; line-height: 1.6; }
 .settings-section { padding: 20px 0; border-bottom: 1px solid #ffffff12; }
@@ -961,10 +938,6 @@ button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
   .settings-trigger:hover:not(:disabled) {
     background: #1d2d39f2;
     border-color: rgba(255, 255, 255, 0.28);
-  }
-  .icon-button:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.14);
-    border-color: rgba(255, 255, 255, 0.32);
   }
   .setting-button:hover:not(:disabled) {
     background: rgba(255, 255, 255, 0.1);

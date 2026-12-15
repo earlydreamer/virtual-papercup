@@ -258,7 +258,7 @@ function openSettings(invoker: HTMLElement, section: SettingsSection = 'general'
   settingsOpenedAt ??= mode === 'running' ? performance.now() : null;
   must<HTMLElement>('#settingsPauseHint').textContent = mode === 'running'
     ? '측정을 잠시 멈췄습니다. 설정을 닫으면 이어집니다.' : '화면과 알림은 바로 적용됩니다.';
-  must<HTMLButtonElement>('#btnDoneSettings').textContent = mode === 'running' ? '닫고 계속하기' : '완료';
+  must<HTMLButtonElement>('#btnDoneSettings').textContent = mode === 'running' ? '닫고 계속하기' : '닫기';
   must<HTMLButtonElement>('#btnApplyFill').hidden = mode !== 'running';
   applyFillStatus.textContent = '';
   if (mode === 'running') setState('설정 중 · 일시 정지');
@@ -283,9 +283,7 @@ titleSettingsButton.addEventListener('click', () => openSettings(titleSettingsBu
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-open-water]')) {
   button.addEventListener('click', () => openSettings(button, 'water'));
 }
-for (const selector of ['#btnCloseSettings', '#btnDoneSettings']) {
-  must<HTMLButtonElement>(selector).addEventListener('click', () => settingsModal.close());
-}
+must<HTMLButtonElement>('#btnDoneSettings').addEventListener('click', () => settingsModal.close());
 settingsDialog.addEventListener('close', () => {
   renderBudget.invalidate();
   if (settingsOpenedAt !== null && mode === 'running') {

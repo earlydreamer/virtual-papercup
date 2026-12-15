@@ -1,4 +1,4 @@
-const PRESS_SELECTOR = '.btn, .settings-trigger, .icon-button, .setting-button, .water-shortcut, .text-button';
+const PRESS_SELECTOR = '.btn, .settings-trigger, .setting-button, .water-shortcut, .text-button';
 const RIPPLE_SELECTOR = '.btn, .settings-trigger, .setting-button, .water-shortcut';
 const KEYBOARD_NAV_KEYS = new Set([
   'Tab',
