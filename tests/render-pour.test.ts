@@ -170,3 +170,34 @@ test('setTheme 호출 시 바닥 물자국 색상과 최대 불투명도가 테�
   renderer.setTheme('dark');
   assert.equal(wetMesh.material.color.getHexString(), darkHex);
 });
+
+test('분리된 fragment는 구형 전환 완료 후 이동해도 구 반지름과 단위 법선을 유지한다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene), sim = renderer.simulation;
+  const step = 1 / 90 / FLIGHT_TIME_SCALE;
+  sim.update({ x: 1, y: 0 }, [{ angle: 0, halfArc: 0.6, rate: 0.12, velocity: { x: 1, y: 0, z: 0 } }], step * 6);
+  const neck = sim.lanes[0]![2]!;
+  neck.phase = 0.9;
+  neck.age = neck.breakupAge * 0.99;
+  sim.update({ x: 1, y: 0 }, [], step);
+  const f = sim.fragments[0]!;
+
+  f.age = 0.045 * FLIGHT_TIME_SCALE;
+  renderer.draw(0, 720);
+
+  f.position.x += 0.25;
+  f.position.y -= 0.4;
+  f.position.z += 0.15;
+  renderer.draw(0, 720);
+
+  const fragment = scene.getObjectByName('liquid-fragment') as THREE.Mesh;
+  const positions = fragment.geometry.getAttribute('position');
+  const normals = fragment.geometry.getAttribute('normal');
+  for (let j = 0; j < FRAGMENT_RINGS * 24; j++) {
+    const distance = Math.hypot(positions.getX(j) - f.position.x, positions.getY(j) - f.position.y, positions.getZ(j) - f.position.z);
+    assert.ok(Math.abs(distance - f.radius) < 1e-6);
+    const nx = normals.getX(j), ny = normals.getY(j), nz = normals.getZ(j);
+    assert.ok(Number.isFinite(nx) && Number.isFinite(ny) && Number.isFinite(nz));
+    assert.ok(Math.abs(nx * nx + ny * ny + nz * nz - 1) < 1e-5);
+  }
+});

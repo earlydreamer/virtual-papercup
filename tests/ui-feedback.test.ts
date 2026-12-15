@@ -37,6 +37,7 @@ class FakeEl {
   private readonly attrs = new Map<string, string>();
   private readonly listeners = new Map<string, Set<Listener>>();
   private readonly classesMatch: string[];
+  offsetWidthReads = 0;
   rect = { left: 10, top: 20, width: 120, height: 48 };
 
   constructor(ownerDocument: FakeDoc, tagName = 'button', classesMatch: string[] = []) {
@@ -45,7 +46,7 @@ class FakeEl {
     this.classesMatch = classesMatch;
   }
 
-  get offsetWidth(): number { return this.rect.width; }
+  get offsetWidth(): number { this.offsetWidthReads++; return this.rect.width; }
   setAttribute(name: string, value: string): void { this.attrs.set(name, value); }
   getAttribute(name: string): string | null { return this.attrs.get(name) ?? null; }
   hasAttribute(name: string): boolean { return this.attrs.has(name); }
@@ -155,6 +156,12 @@ test('pulseElement는 일시 클래스를 붙이고 연속 호출 시 타이머�
   el.classList.add('is-confirmed');
   pulseElement(el as unknown as HTMLElement, 'is-confirmed', 50, () => true);
   assert.equal(el.classList.contains('is-confirmed'), false);
+
+  const pulseTarget = new FakeEl(doc, 'div');
+  pulseElement(pulseTarget as unknown as HTMLElement, 'is-spill-alert', 50, () => false);
+  assert.equal(pulseTarget.offsetWidthReads, 0);
+  pulseElement(pulseTarget as unknown as HTMLElement, 'is-spill-alert', 50, () => false);
+  assert.equal(pulseTarget.offsetWidthReads, 1);
 });
 
 test('initUiFeedback는 버튼 탭 시 눌림 상태와 리플을 만들고 정리한다', async () => {

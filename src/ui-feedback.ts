@@ -44,11 +44,12 @@ export function pulseElement(
     clearTimeout(previous);
     timers.delete(className);
   }
-  el.classList.remove(className);
+  const wasActive = el.classList.contains(className);
+  if (wasActive) el.classList.remove(className);
   if (reducedMotion()) return;
 
-  // Force a reflow so removing and re-adding restarts keyframe animations immediately.
-  void el.offsetWidth;
+  // Force a reflow only when restarting an already-active animation class.
+  if (wasActive) void el.offsetWidth;
   el.classList.add(className);
   const timer = setTimeout(() => {
     el.classList.remove(className);

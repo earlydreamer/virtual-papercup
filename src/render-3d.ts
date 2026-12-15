@@ -19,6 +19,12 @@ const STEPS = 28;
 const SIDES = 7;
 const FLOOR = -1.65;
 
+function createUpNormals(vertexCount: number): Float32Array {
+  const normals = new Float32Array(vertexCount * 3);
+  for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
+  return normals;
+}
+
 /** 컵 좌표의 높이장과 경계 유량을 조명·굴절·중력 궤적으로 표시합니다. */
 export class CupRenderer3D {
   private readonly renderer: THREE.WebGLRenderer;
@@ -119,6 +125,7 @@ export class CupRenderer3D {
       }
     }
     this.waterGeometry.setAttribute('position', new THREE.BufferAttribute(this.waterPositions, 3).setUsage(THREE.DynamicDrawUsage));
+    this.waterGeometry.setAttribute('normal', new THREE.BufferAttribute(createUpNormals((RINGS + 1) * (SEGMENTS + 1)), 3).setUsage(THREE.DynamicDrawUsage));
     this.waterGeometry.setIndex(indices);
     // 이중 정반사(clearcoat)와 과한 환경맵 반사를 억제해 카메라 각도에 따른 수면 백화를 막습니다.
     const water = new THREE.MeshPhysicalMaterial({
@@ -139,6 +146,7 @@ export class CupRenderer3D {
     });
     this.streamMaterial = streamMaterial;
     this.sheetGeometry.setAttribute('position', new THREE.BufferAttribute(this.sheetPositions, 3).setUsage(THREE.DynamicDrawUsage));
+    this.sheetGeometry.setAttribute('normal', new THREE.BufferAttribute(createUpNormals((STREAMS + 1) * (STEPS + 1)), 3).setUsage(THREE.DynamicDrawUsage));
     this.sheetGeometry.setAttribute('color', new THREE.BufferAttribute(this.sheetColors, 4).setUsage(THREE.DynamicDrawUsage));
     const sheetIndices: number[] = [];
     for (let i = 0; i < STREAMS; i++) {
@@ -176,6 +184,7 @@ export class CupRenderer3D {
     for (let i = 0; i < STREAMS; i++) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array((STEPS + 1) * SIDES * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      geometry.setAttribute('normal', new THREE.BufferAttribute(createUpNormals((STEPS + 1) * SIDES), 3).setUsage(THREE.DynamicDrawUsage));
       const triangles: number[] = [];
       for (let j = 0; j < STEPS; j++) {
         for (let k = 0; k < SIDES; k++) {
