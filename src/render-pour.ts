@@ -1,9 +1,94 @@
 import * as THREE from 'three';
 import { HISTORY, MAX_STREAMS, MAX_FRAGMENTS, PARTICLES, LiquidStream, parcelSection, parcelCenter, particleStretch, fragmentRoundness } from './core/liquid-stream.ts';
 import type { Fragment, Parcel } from './core/liquid-stream.ts';
+import type { ResolvedTheme } from './preferences.ts';
+
 const SIDES = 24;
 export const FRAGMENT_RINGS = 18;
 const FLOOR = -1.65;
+const GOLDEN_ANGLE = 2.39996;
+
+interface ThemePourStyle {
+  readonly wetColor: string;
+  readonly wetInitialOpacity: number;
+  readonly wetStepOpacity: number;
+  readonly wetMaxOpacity: number;
+  readonly wetRoughness: number;
+  readonly wetClearcoat: number;
+  readonly ringColor: string;
+  readonly ringMaxOpacity: number;
+  readonly sprayColor: readonly [number, number, number];
+}
+
+const THEME_POUR_STYLES: Record<ResolvedTheme, ThemePourStyle> = {
+  dark: {
+    wetColor: '#1b3842',
+    wetInitialOpacity: 0.08,
+    wetStepOpacity: 0.005,
+    wetMaxOpacity: 0.26,
+    wetRoughness: 0.1,
+    wetClearcoat: 0.85,
+    ringColor: '#9bc4cc',
+    ringMaxOpacity: 0.14,
+    sprayColor: [0.62, 0.77, 0.79],
+  },
+  light: {
+    wetColor: '#88aab8',
+    wetInitialOpacity: 0.055,
+    wetStepOpacity: 0.004,
+    wetMaxOpacity: 0.19,
+    wetRoughness: 0.08,
+    wetClearcoat: 0.9,
+    ringColor: '#5f8ea0',
+    ringMaxOpacity: 0.15,
+    sprayColor: [0.30, 0.56, 0.68],
+  },
+};
+
+function createAlphaDataTexture(size: number, sampleAlpha: (u: number, v: number) => number): THREE.DataTexture {
+  const data = new Uint8Array(size * size * 4);
+  for (let y = 0; y < size; y++) {
+    const v = ((y + 0.5) / size) * 2 - 1;
+    for (let x = 0; x < size; x++) {
+      const u = ((x + 0.5) / size) * 2 - 1;
+      const value = Math.max(0, Math.min(255, Math.round(sampleAlpha(u, v) * 255)));
+      const idx = (y * size + x) * 4;
+      data[idx] = value;
+      data[idx + 1] = value;
+      data[idx + 2] = value;
+      data[idx + 3] = value;
+    }
+  }
+  const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+  texture.magFilter = THREE.LinearFilter;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+function createSoftPuddleAlphaMap(size = 64): THREE.DataTexture {
+  return createAlphaDataTexture(size, (u, v) => {
+    const d = Math.hypot(u, v);
+    if (d >= 0.98) return 0;
+    const angle = Math.atan2(v, u);
+    const wobble = 0.045 * Math.sin(angle * 3) + 0.03 * Math.cos(angle * 5 + 0.7);
+    const r = d / (1 + wobble);
+    if (r <= 0.24) return 1;
+    if (r >= 0.9) return 0;
+    const t = (r - 0.24) / (0.9 - 0.24);
+    const s = t * t * (3 - 2 * t);
+    return (1 - s) * (1 - s);
+  });
+}
+
+function createSoftRingAlphaMap(size = 64): THREE.DataTexture {
+  return createAlphaDataTexture(size, (u, v) => {
+    const d = Math.hypot(u, v);
+    if (d >= 0.98) return 0;
+    return Math.exp(-Math.pow((d - 0.8) / 0.075, 2));
+  });
+}
 
 /** 연속 단면 메시, 굴절 방울, 잔물보라를 각각 제한된 버퍼에 그립니다. */
 export class PourRenderer {
@@ -12,8 +97,9 @@ export class PourRenderer {
   private readonly fragments: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>[] = [];
   private readonly drops: THREE.InstancedMesh;
   private readonly spray: THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  private readonly rings: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>[] = [];
-  private readonly wet: THREE.Mesh<THREE.CircleGeometry, THREE.MeshPhysicalMaterial>[] = [];
+  private readonly rings: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
+  private readonly wet: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshPhysicalMaterial>[] = [];
+  private themeStyle: ThemePourStyle = THEME_POUR_STYLES.dark;
   private readonly ringAges = new Float32Array(20).fill(1);
   private impactCursor = 0;
   private wetCursor = 0;
@@ -56,29 +142,58 @@ export class PourRenderer {
     geometry.setAttribute('size', new THREE.BufferAttribute(new Float32Array(PARTICLES), 1).setUsage(THREE.DynamicDrawUsage));
     geometry.setAttribute('fade', new THREE.BufferAttribute(new Float32Array(PARTICLES), 1).setUsage(THREE.DynamicDrawUsage));
     const sprayMaterial = new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, uniforms: { pixelScale: { value: 500 } },
+      transparent: true, depthWrite: false, uniforms: { pixelScale: { value: 500 }, uColor: { value: new THREE.Color(...this.themeStyle.sprayColor) } },
       vertexShader: `attribute float size; attribute float fade; varying float vFade; uniform float pixelScale;
         void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); vFade = fade;
           gl_PointSize = clamp(size * pixelScale / max(0.1, -p.z), 1.0, 3.2); gl_Position = projectionMatrix * p; }`,
-      fragmentShader: `varying float vFade;
+      fragmentShader: `uniform vec3 uColor; varying float vFade;
         void main() { vec2 p = (gl_PointCoord - 0.5) * 2.0; float r = dot(p,p);
           if (r > 1.0) discard; float a = (1.0 - smoothstep(0.08, 1.0, r)) * vFade * 0.32;
-          gl_FragColor = vec4(vec3(0.62, 0.77, 0.79), a); }`,
+          gl_FragColor = vec4(uColor, a); }`,
     });
     this.spray = new THREE.Points(geometry, sprayMaterial);
     this.spray.frustumCulled = false;
     scene.add(this.spray);
+    const ringGeometry = new THREE.PlaneGeometry(2, 2);
+    const wetGeometry = new THREE.PlaneGeometry(2, 2);
+    const ringAlphaMap = createSoftRingAlphaMap();
+    const wetAlphaMap = createSoftPuddleAlphaMap();
     for (let i = 0; i < 20; i++) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 40), new THREE.MeshBasicMaterial({ color: '#8faeb3', transparent: true, opacity: 0, depthWrite: false }));
+      const ring = new THREE.Mesh(ringGeometry, new THREE.MeshBasicMaterial({
+        color: this.themeStyle.ringColor, alphaMap: ringAlphaMap, transparent: true, opacity: 0, depthWrite: false,
+      }));
       ring.rotation.x = -Math.PI / 2;
       ring.visible = false;
       this.rings.push(ring);
       scene.add(ring);
-      const patch = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshPhysicalMaterial({ color: '#162f36', transparent: true, opacity: 0, roughness: 0.13, clearcoat: 0.8, depthWrite: false }));
+      const patch = new THREE.Mesh(wetGeometry, new THREE.MeshPhysicalMaterial({
+        color: this.themeStyle.wetColor, alphaMap: wetAlphaMap, transparent: true, opacity: 0,
+        roughness: this.themeStyle.wetRoughness, clearcoat: this.themeStyle.wetClearcoat, depthWrite: false,
+      }));
       patch.rotation.x = -Math.PI / 2;
       patch.visible = false;
       this.wet.push(patch);
       scene.add(patch);
+    }
+  }
+
+  setTheme(theme: ResolvedTheme): void {
+    const style = THEME_POUR_STYLES[theme];
+    this.themeStyle = style;
+    const uColor = this.spray.material.uniforms.uColor?.value;
+    if (uColor instanceof THREE.Color) {
+      uColor.setRGB(style.sprayColor[0], style.sprayColor[1], style.sprayColor[2]);
+    }
+    for (const patch of this.wet) {
+      patch.material.color.set(style.wetColor);
+      patch.material.roughness = style.wetRoughness;
+      patch.material.clearcoat = style.wetClearcoat;
+      if (patch.visible && patch.material.opacity > style.wetMaxOpacity) {
+        patch.material.opacity = style.wetMaxOpacity;
+      }
+    }
+    for (const ring of this.rings) {
+      ring.material.color.set(style.ringColor);
     }
   }
 
@@ -266,18 +381,20 @@ export class PourRenderer {
       if (Math.hypot(impact.x, impact.z) > 7) continue;
       let patch = this.wet.find(p => p.visible && Math.hypot(p.position.x - impact.x, p.position.z - impact.z) < 0.4);
       if (!patch) {
-        patch = this.wet[this.wetCursor++ % this.wet.length]!;
-        patch.position.set(impact.x, FLOOR + 0.006, impact.z);
-        patch.scale.set(0.13, 0.1, 1);
-        patch.material.opacity = 0.1;
+        const slot = this.wetCursor++ % this.wet.length;
+        patch = this.wet[slot]!;
+        patch.position.set(impact.x, FLOOR + 0.005 + slot * 0.0002, impact.z);
+        patch.rotation.z = slot * GOLDEN_ANGLE;
+        patch.scale.set(0.18, 0.15, 1);
+        patch.material.opacity = this.themeStyle.wetInitialOpacity;
         patch.visible = true;
       }
-      patch.scale.x = Math.min(0.65, patch.scale.x + impact.strength * 0.05);
-      patch.scale.y = patch.scale.x * 0.8;
-      patch.material.opacity = Math.min(0.28, patch.material.opacity + 0.006);
+      patch.scale.x = Math.min(0.78, patch.scale.x + impact.strength * 0.055);
+      patch.scale.y = patch.scale.x * 0.82;
+      patch.material.opacity = Math.min(this.themeStyle.wetMaxOpacity, patch.material.opacity + this.themeStyle.wetStepOpacity);
       if (impact.strength < 0.014) continue;
       const idx = this.impactCursor++ % this.rings.length;
-      this.rings[idx]!.position.set(impact.x, FLOOR + 0.012, impact.z);
+      this.rings[idx]!.position.set(impact.x, FLOOR + 0.012 + idx * 0.0002, impact.z);
       this.ringAges[idx] = 0;
     }
     for (let i = 0; i < this.rings.length; i++) {
@@ -286,7 +403,7 @@ export class PourRenderer {
       if (prevAge >= 0.4 && !ring.visible) continue;
       const age = prevAge + dt;
       this.ringAges[i] = age;
-      ring.material.opacity = Math.max(0, 1 - age / 0.4) * 0.13;
+      ring.material.opacity = Math.max(0, 1 - age / 0.4) * this.themeStyle.ringMaxOpacity;
       ring.visible = age < 0.4;
       ring.scale.setScalar(0.03 + age * 0.55);
     }

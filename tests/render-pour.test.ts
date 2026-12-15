@@ -103,3 +103,70 @@ test('빠르게 이동하는 독립 방울도 분리 후 구형에 가까운 비
   matrix.decompose(new THREE.Vector3(), new THREE.Quaternion(), scale);
   assert.ok(Math.max(scale.x, scale.y, scale.z) / Math.min(scale.x, scale.y, scale.z) < 1.1);
 });
+
+test('바닥 물자국과 파문은 외곽이 0으로 페이드되는 alphaMap을 사용한다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene);
+  renderer.simulation.emit({ x: 0.3, y: 0.4, z: 0 }, { x: 0.1, y: -3, z: 0 }, 0.04);
+  for (let i = 0; i < 12; i++) {
+    renderer.simulation.update({ x: 0, y: 0 }, [], 1 / 60);
+    renderer.draw(1 / 60, 720);
+  }
+  const wetMesh = scene.children.find(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh
+      && child.visible
+      && child.material instanceof THREE.MeshPhysicalMaterial
+      && child.material.alphaMap !== null,
+  );
+  const ringMesh = scene.children.find(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh
+      && child.material instanceof THREE.MeshBasicMaterial
+      && child.material.alphaMap !== null,
+  );
+  assert.ok(wetMesh && wetMesh.material instanceof THREE.MeshPhysicalMaterial);
+  assert.ok(ringMesh && ringMesh.material instanceof THREE.MeshBasicMaterial);
+
+  const wetTex = wetMesh.material.alphaMap as THREE.DataTexture;
+  const wetData = wetTex.image.data as Uint8Array;
+  const wetSize = wetTex.image.width;
+  const wetCenterIdx = (Math.floor(wetSize / 2) * wetSize + Math.floor(wetSize / 2)) * 4;
+  // Center is fully opaque (255), outer corners fade strictly to 0.
+  assert.equal(wetData[wetCenterIdx], 255);
+  assert.equal(wetData[0], 0);
+  assert.equal(wetData[(wetSize - 1) * 4], 0);
+
+  const ringTex = ringMesh.material.alphaMap as THREE.DataTexture;
+  const ringData = ringTex.image.data as Uint8Array;
+  const ringSize = ringTex.image.width;
+  const ringCenterIdx = (Math.floor(ringSize / 2) * ringSize + Math.floor(ringSize / 2)) * 4;
+  // Ring peak is bright near radius 0.8 while center and outer corner stay near 0.
+  assert.equal(ringData[0], 0);
+  assert.ok((ringData[ringCenterIdx] ?? 255) < 5);
+  assert.ok(Array.from(ringData).some((v) => v >= 230));
+});
+
+test('setTheme 호출 시 바닥 물자국 색상과 최대 불투명도가 테마에 맞게 전환된다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene);
+  for (let step = 0; step < 30; step++) {
+    renderer.simulation.emit({ x: 0.4, y: 0.1, z: 0 }, { x: 0, y: -6, z: 0 }, 0.05);
+    renderer.simulation.update({ x: 0, y: 0 }, [], 0.04);
+    renderer.draw(0.04, 720);
+  }
+  const wetMesh = scene.children.find(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh
+      && child.visible
+      && child.material instanceof THREE.MeshPhysicalMaterial
+      && child.material.alphaMap !== null,
+  );
+  assert.ok(wetMesh && wetMesh.material instanceof THREE.MeshPhysicalMaterial);
+  const darkHex = wetMesh.material.color.getHexString();
+  wetMesh.material.opacity = 0.25;
+
+  renderer.setTheme('light');
+  assert.notEqual(wetMesh.material.color.getHexString(), darkHex);
+  assert.ok(wetMesh.material.opacity <= 0.19);
+
+  renderer.setTheme('dark');
+  assert.equal(wetMesh.material.color.getHexString(), darkHex);
+});

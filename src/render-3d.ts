@@ -346,6 +346,7 @@ export class CupRenderer3D {
     this.shadowMaterial.opacity = light ? 0.42 : 1;
     this.paperMaterial.color.set(light ? '#fffdf8' : '#f5f3ed');
     this.rimMaterial.color.set(light ? '#ffffff' : '#fffaed');
+    this.pour.setTheme(theme);
   }
 
   setCameraLocked(locked: boolean): void {
@@ -529,15 +530,20 @@ export class CupRenderer3D {
   dispose(): void {
     this.controls.dispose();
     const materials = new Set<THREE.Material>();
+    const textures = new Set<THREE.Texture>();
     this.scene.traverse((object) => {
       if (!(object instanceof THREE.Mesh) && !(object instanceof THREE.Points)) return;
       object.geometry.dispose();
       for (const material of Array.isArray(object.material) ? object.material : [object.material]) materials.add(material);
     });
     for (const material of materials) {
-      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) material.map?.dispose();
+      if (material instanceof THREE.MeshStandardMaterial || material instanceof THREE.MeshBasicMaterial) {
+        if (material.map) textures.add(material.map);
+        if (material.alphaMap) textures.add(material.alphaMap);
+      }
       material.dispose();
     }
+    for (const texture of textures) texture.dispose();
     this.environment.dispose();
     this.renderer.dispose();
   }
