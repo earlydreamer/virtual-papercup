@@ -14,7 +14,9 @@
   <a href="#사용-방법">사용 방법</a> &middot;
   <a href="#설정">설정</a> &middot;
   <a href="#직접-실행하기">직접 실행하기</a> &middot;
-  <a href="#기록">기록</a>
+  <a href="#android-앱">Android 앱</a> &middot;
+  <a href="#기록">기록</a> &middot;
+  <a href="#라이선스">라이선스</a>
 </div>
 
 ---
@@ -61,11 +63,24 @@ npm run dev
 
 터미널에 표시되는 로컬 주소를 브라우저로 엽니다. 개발 서버는 자체 서명 HTTPS 인증서를 사용하므로 브라우저에 인증서 경고가 나타날 수 있습니다. 휴대폰에서 확인할 때 필요한 환경 설정과 검사는 [개발 안내](docs/DEVELOPMENT.md)에 있습니다.
 
+## Android 앱
+
+Android 7.0(API 24) 이상 기기용 APK를 [GitHub Releases](https://github.com/earlydreamer/virtual-papercup/releases)에서 내려받을 수 있습니다. 현재 공개 버전은 `v0.1.1 (build 1)`이며, 패키지는 오프라인 로컬 환경에서 동작하고 `INTERNET` 권한과 자동 백업을 사용하지 않습니다.
+
+1. 릴리스 페이지에서 `virtual-papercup-android-0.1.1-1.apk`와 `SHA256SUMS.txt`를 내려받습니다.
+2. 설치 전에 `SHA256SUMS.txt`와 파일 SHA-256 해시가 일치하는지 확인하고, 첫 설치 시 서명 인증서 SHA-256 지문 `29ba39bd5ddf5a36013ba48c129e3ea7fb8b7588b02ec59827f17cec647ff9c7`을 확인합니다.
+
+Android·iOS 네이티브 셸과 앱 서명 설정은 비공개 모바일 저장소에서 관리하며, 공용 웹과 물리 계산 코드는 이 저장소의 소스를 사용합니다.
+
 ## 기록
 
 측정 기록과 기준 자세는 열린 페이지 안에서만 유지됩니다. 새로고침하거나 페이지를 닫으면 사라지며, 서버로 전송하지 않습니다.
 
 개발에 참여하려면 [개발 규칙](docs/CONVENTIONS.md)을 확인하세요. 구현과 한계에 관한 설명은 [기술 문서](docs/TECHNICAL.md)에 있습니다.
+
+## 라이선스
+
+이 저장소는 Source-Available 조건으로 공개합니다. 열람, 개인 학습, 로컬 실행만 허용되며, 수정, 재배포, 상업적 이용에는 사전 허가가 필요합니다. 자세한 조건은 [LICENSE](LICENSE)에서, 포함된 오픈소스 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)에서 확인할 수 있습니다.
 
 [version-shield]: https://img.shields.io/badge/버전-v0.1.1-6fd8ff?style=flat-square
 [checks-shield]: https://img.shields.io/github/actions/workflow/status/earlydreamer/virtual-papercup/ci.yml?branch=main&style=flat-square&label=%EA%B2%80%EC%82%AC
