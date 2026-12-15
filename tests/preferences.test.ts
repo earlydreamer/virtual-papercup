@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_PREFERENCES, PREFERENCES_KEY, loadPreferences, parsePreferences, qualityPixelRatio, resetPresentation, savePreferences } from '../src/preferences.ts';
+import { DEFAULT_PREFERENCES, PREFERENCES_KEY, loadPreferences, parsePreferences, qualityPixelRatio, resetPresentation, resolveTheme, savePreferences } from '../src/preferences.ts';
 
 test('저장된 선택값을 복원하고 꺼진 알림도 유지한다', () => {
   const data = new Map<string, string>();
@@ -61,4 +61,26 @@ test('프레임 제한은 30·60·0만 허용하며 기본값은 60이다', () =
   assert.equal(parsePreferences({ frameLimit: '30' }).frameLimit, 60);
   assert.equal(resetPresentation({ ...DEFAULT_PREFERENCES, frameLimit: 30, showFps: true }).frameLimit, 60);
   assert.equal(resetPresentation({ ...DEFAULT_PREFERENCES, frameLimit: 30, showFps: true }).showFps, false);
+});
+
+test('테마 기본값은 다크이며 라이트·시스템 설정을 검증하고 해석한다', () => {
+  assert.equal(DEFAULT_PREFERENCES.theme, 'dark');
+  assert.equal(parsePreferences({ theme: 'light' }).theme, 'light');
+  assert.equal(parsePreferences({ theme: 'system' }).theme, 'system');
+  assert.equal(parsePreferences({ theme: 'sepia' }).theme, 'dark');
+  assert.equal(parsePreferences({ theme: 123 }).theme, 'dark');
+
+  const data = new Map<string, string>();
+  const storage = { getItem: (key: string) => data.get(key) ?? null, setItem: (key: string, value: string) => { data.set(key, value); } };
+  savePreferences(storage, { ...DEFAULT_PREFERENCES, theme: 'system' });
+  assert.equal(loadPreferences(storage).theme, 'system');
+  assert.equal(resetPresentation({ ...DEFAULT_PREFERENCES, theme: 'light', fill: 84, keepFill: false }).theme, 'dark');
+  assert.equal(resetPresentation({ ...DEFAULT_PREFERENCES, theme: 'light', fill: 84, keepFill: false }).fill, 84);
+
+  assert.equal(resolveTheme('dark', true), 'dark');
+  assert.equal(resolveTheme('dark', false), 'dark');
+  assert.equal(resolveTheme('light', true), 'light');
+  assert.equal(resolveTheme('light', false), 'light');
+  assert.equal(resolveTheme('system', true), 'light');
+  assert.equal(resolveTheme('system', false), 'dark');
 });

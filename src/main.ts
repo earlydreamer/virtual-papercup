@@ -9,8 +9,8 @@ import { initAudio, playSpill, playStart } from './audio.ts';
 import { platform } from './platform.ts';
 import type { SettingsSection } from './platform.ts';
 import { settingsModalFor } from './settings-modal.ts';
-import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, resetPresentation } from './preferences.ts';
-import type { FrameLimit, Preferences, Quality, RenderMode } from './preferences.ts';
+import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, resetPresentation, resolveTheme } from './preferences.ts';
+import type { FrameLimit, Preferences, Quality, RenderMode, ResolvedTheme, ThemeMode } from './preferences.ts';
 import { RenderBudget } from './render-budget.ts';
 import { initUiFeedback, pulseElement } from './ui-feedback.ts';
 
@@ -25,6 +25,8 @@ const canvas = must<HTMLCanvasElement>('#scene');
 const ctx = context2d(canvas);
 const canvas3d = must<HTMLCanvasElement>('#scene3d');
 const appEl = must<HTMLElement>('#app');
+const themeMode = must<HTMLSelectElement>('#themeMode');
+const themeHint = must<HTMLElement>('#themeHint');
 const renderMode = must<HTMLSelectElement>('#renderMode');
 const renderStatus = must<HTMLElement>('#renderStatus');
 const cameraOptions = must<HTMLElement>('#cameraOptions');
@@ -35,6 +37,10 @@ const settingsButton = must<HTMLButtonElement>('#btnSettings');
 const saveStatus = must<HTMLElement>('#settingsSaveStatus');
 const applyFillStatus = must<HTMLElement>('#applyFillStatus');
 const graphicsNotice = must<HTMLElement>('#graphicsNotice');
+const systemLightQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: light)')
+  : null;
+let resolvedTheme: ResolvedTheme = 'dark';
 let settingsOpenedAt: number | null = null;
 let settingsReturnFocus: HTMLElement | null = null;
 let animationTime = 0;
@@ -58,6 +64,8 @@ const elState = must<HTMLElement>('#state');
 const hudChip = must<HTMLElement>('.chip');
 const elFps = must<HTMLElement>('#fpsBadge');
 const hud = must<HTMLElement>('.hud');
+const footerBar = must<HTMLElement>('.bar');
+const liveAnnouncer = must<HTMLElement>('#liveAnnouncer');
 const waterShortcut = must<HTMLButtonElement>('[data-open-water]');
 const elFill = must<HTMLInputElement>('#fill');
 const elKeepFill = must<HTMLInputElement>('#keepFill');
@@ -174,6 +182,7 @@ async function selectRenderMode(): Promise<void> {
     renderStatus.textContent = '기존 종이컵 단면으로 봅니다.';
   }
   preferences.renderMode = renderMode.value as RenderMode;
+  syncCanvasAccessibility(mode === 'running');
   renderBudget.invalidate();
   persistPreferences();
 }
@@ -190,6 +199,7 @@ function fallbackTo2d(message: string): void {
   graphicsNotice.textContent = message;
   graphicsNotice.hidden = false;
   pulseElement(graphicsNotice, 'is-entering', 320);
+  syncCanvasAccessibility(mode === 'running');
   persistPreferences();
   renderer3d?.dispose();
   renderer3d = null;
@@ -217,13 +227,33 @@ function persistPreferences(): void {
   saveStatus.textContent = saved ? `${platform.storageTargetLabel}에 자동 저장됩니다.` : '설정을 저장할 수 없어 이 화면에서만 적용됩니다.';
 }
 
+function applyTheme(): void {
+  resolvedTheme = resolveTheme(preferences.theme, Boolean(systemLightQuery?.matches));
+  document.documentElement.dataset.theme = resolvedTheme;
+  document.documentElement.style.colorScheme = resolvedTheme;
+  const metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.content = resolvedTheme === 'light' ? '#eaf0f5' : '#07080b';
+  themeHint.textContent = preferences.theme === 'dark'
+    ? '어두운 화면을 기본으로 사용합니다.'
+    : preferences.theme === 'light'
+      ? '밝은 화면을 사용합니다.'
+      : resolvedTheme === 'light'
+        ? '기기 설정에 맞춰 밝은 화면을 사용합니다.'
+        : '기기 설정에 맞춰 어두운 화면을 사용합니다.';
+  renderer3d?.setTheme(resolvedTheme);
+  platform.setTheme(resolvedTheme);
+  renderBudget.invalidate();
+}
+
 function applyRenderPreferences(): void {
   renderer3d?.setQuality(preferences.quality);
   renderer3d?.setCameraLocked(preferences.cameraLocked);
+  renderer3d?.setTheme(resolvedTheme);
   renderBudget.invalidate();
 }
 
 function syncPreferences(): void {
+  themeMode.value = preferences.theme;
   renderMode.value = preferences.renderMode;
   must<HTMLSelectElement>('#quality').value = preferences.quality;
   must<HTMLSelectElement>('#frameLimit').value = String(preferences.frameLimit);
@@ -241,6 +271,7 @@ function syncPreferences(): void {
   must<HTMLElement>('#vibrationHint').textContent = vibrationAvailable
     ? '물이 넘칠 때 진동으로 알려줍니다.' : '이 브라우저는 진동을 지원하지 않습니다.';
   elFill.value = String(preferences.fill);
+  elFill.setAttribute('aria-valuetext', `${preferences.fill}%`);
   const min = Number(elFill.min) || 30;
   const max = Number(elFill.max) || 92;
   const pct = max > min ? Math.max(0, Math.min(100, ((preferences.fill - min) / (max - min)) * 100)) : 0;
@@ -250,6 +281,7 @@ function syncPreferences(): void {
   for (const summary of document.querySelectorAll<HTMLElement>('[data-water-summary]')) {
     summary.textContent = `${preferences.fill}% · ${preferences.keepFill ? '높이 유지' : '소진 시 종료'}`;
   }
+  applyTheme();
 }
 
 function openSettings(invoker: HTMLElement, section: SettingsSection = 'general'): void {
@@ -308,6 +340,21 @@ settingsDialog.addEventListener('click', e => {
   backdropPressed = false;
 });
 
+themeMode.addEventListener('change', () => {
+  preferences.theme = themeMode.value as ThemeMode;
+  applyTheme();
+  persistPreferences();
+});
+if (systemLightQuery) {
+  const onSystemThemeChange = (): void => {
+    if (preferences.theme === 'system') applyTheme();
+  };
+  if (typeof systemLightQuery.addEventListener === 'function') {
+    systemLightQuery.addEventListener('change', onSystemThemeChange);
+  } else if (typeof systemLightQuery.addListener === 'function') {
+    systemLightQuery.addListener(onSystemThemeChange);
+  }
+}
 must<HTMLSelectElement>('#quality').addEventListener('change', e => {
   preferences.quality = (e.currentTarget as HTMLSelectElement).value as Quality;
   applyRenderPreferences();
@@ -369,6 +416,25 @@ function sceneSize(): { w: number; h: number } {
   return { w: rect.width, h: rect.height };
 }
 
+function announce(message: string): void {
+  liveAnnouncer.textContent = '';
+  requestAnimationFrame(() => {
+    liveAnnouncer.textContent = message;
+  });
+}
+
+function syncCanvasAccessibility(measuring: boolean): void {
+  const show3d = measuring && activeRenderMode === '3d';
+  const show2d = measuring && activeRenderMode === '2d';
+  canvas.setAttribute('aria-hidden', String(!show2d));
+  canvas3d.toggleAttribute('inert', !show3d);
+  if (show3d) canvas3d.tabIndex = 0;
+  else canvas3d.removeAttribute('tabindex');
+  // inert 미지원 브라우저에서도 카드 뒤의 캔버스를 접근성 트리에서 제외합니다.
+  if (!('inert' in HTMLElement.prototype) || !show3d) canvas3d.setAttribute('aria-hidden', String(!show3d));
+  else canvas3d.removeAttribute('aria-hidden');
+}
+
 function showCard(name: keyof typeof cards | null, focusTarget?: HTMLElement): void {
   renderBudget.invalidate();
   const measuring = name === null;
@@ -380,14 +446,16 @@ function showCard(name: keyof typeof cards | null, focusTarget?: HTMLElement): v
   waterShortcut.hidden = !measuring;
   settingsButton.hidden = name === 'intro';
   settingsButton.disabled = name === 'level';
-  canvas3d.toggleAttribute('inert', !measuring);
-  if (measuring) canvas3d.tabIndex = 0;
-  else canvas3d.removeAttribute('tabindex');
-  // inert 미지원 브라우저에서도 카드 뒤의 캔버스를 접근성 트리에서 제외합니다.
-  if (!('inert' in HTMLElement.prototype)) canvas3d.setAttribute('aria-hidden', String(!measuring));
-  if (measuring) hud.removeAttribute('aria-hidden');
+  syncCanvasAccessibility(measuring);
+  if (measuring) {
+    hud.removeAttribute('aria-hidden');
+    footerBar.removeAttribute('aria-hidden');
+  }
   focusTarget?.focus();
-  if (!measuring) hud.setAttribute('aria-hidden', 'true');
+  if (!measuring) {
+    hud.setAttribute('aria-hidden', 'true');
+    footerBar.setAttribute('aria-hidden', 'true');
+  }
   if (name) pulseElement(cards[name], 'is-entering', 340);
   syncAppState();
 }
@@ -504,6 +572,7 @@ function beginRunning(cal: Calibration): void {
   setState('주행 중');
   showCard(null, elState);
   platform.setMeasuring(true);
+  announce('측정을 시작했습니다.');
   if (preferences.sound) { initAudio(); playStart(); }
 }
 
@@ -520,6 +589,7 @@ function stopRunning(reason: string = '종료'): void {
   const cups = cup.spilledVolume.toLocaleString('ko-KR', { maximumFractionDigits: 2 });
   must<HTMLElement>('#resSpilled').textContent = `${cups}컵`;
   showCard('result', must<HTMLElement>('#resultTitle'));
+  announce(`측정을 종료했습니다. 넘침 ${cup.spills}회.`);
 }
 
 function resetAll(): void {
@@ -555,6 +625,7 @@ function onSpill(): void {
   flash = 1;
   pulseElement(spillsStat, 'is-spill-hit', 460);
   pulseElement(hudChip, 'is-spill-alert', 480);
+  announce(`물이 넘쳤습니다. 누적 ${cup.spills}회.`);
 }
 
 // --- 프레임 ---
@@ -583,7 +654,7 @@ function frame(t: number): void {
 
       const stab = sensorReady ? getStability(levelSamples) : 1;
       elStability.textContent = `${Math.round(stab * 100)}%`;
-      drawLevelDial(lctx, 140, stab);
+      drawLevelDial(lctx, 140, stab, resolvedTheme);
 
       if (sensorReady) {
         elLevelHint.textContent =
@@ -663,14 +734,14 @@ function frame(t: number): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const { w, h } = sceneSize();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawScene({ ctx, w, h, cup, tilt: smoothed, flash, running: mode === 'running', now: animationTime });
+    drawScene({ ctx, w, h, cup, tilt: smoothed, flash, running: mode === 'running', now: animationTime, theme: resolvedTheme });
   }
   renderElapsed = 0;
 
   if (mode === 'running' && preferences.showGauge) {
     gaugeCanvas.style.opacity = '1';
     gctx.clearRect(0, 0, gaugeWidth, gaugeHeight);
-    drawGauge(gctx, gaugeWidth / 2, gaugeHeight / 2, Math.min(gaugeWidth, gaugeHeight) / 2 - 6, smoothed);
+    drawGauge(gctx, gaugeWidth / 2, gaugeHeight / 2, Math.min(gaugeWidth, gaugeHeight) / 2 - 6, smoothed, resolvedTheme);
   } else {
     gaugeCanvas.style.opacity = '0';
   }
@@ -827,7 +898,7 @@ if (import.meta.env.DEV && params.has('card')) {
       elProgress.style.width = '62%';
       elStability.textContent = '94%';
       elCountdown.textContent = '0.6s';
-      drawLevelDial(lctx, 140, 0.94);
+      drawLevelDial(lctx, 140, 0.94, resolvedTheme);
     } else if (c === 'result') {
       must<HTMLElement>('#resSpills').textContent = '3';
       must<HTMLElement>('#resTime').textContent = '12:40';

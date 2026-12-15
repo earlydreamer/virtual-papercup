@@ -1,7 +1,10 @@
 export type RenderMode = '2d' | '3d';
 export type Quality = 'economy' | 'balanced' | 'high';
 export type FrameLimit = 30 | 60 | 0;
+export type ThemeMode = 'dark' | 'light' | 'system';
+export type ResolvedTheme = 'dark' | 'light';
 export interface Preferences {
+  theme: ThemeMode;
   renderMode: RenderMode;
   quality: Quality;
   frameLimit: FrameLimit;
@@ -15,15 +18,20 @@ export interface Preferences {
 }
 
 export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
-  renderMode: '3d', quality: 'balanced', frameLimit: 60, cameraLocked: false, showGauge: true,
+  theme: 'dark', renderMode: '3d', quality: 'balanced', frameLimit: 60, cameraLocked: false, showGauge: true,
   showFps: false, sound: true, vibration: true, fill: 72, keepFill: true,
 };
 export const PREFERENCES_KEY = 'papercup-preferences';
+
+export function resolveTheme(theme: ThemeMode, systemPrefersLight: boolean): ResolvedTheme {
+  return theme === 'system' ? (systemPrefersLight ? 'light' : 'dark') : theme;
+}
 
 export function parsePreferences(value: unknown): Preferences {
   const result = { ...DEFAULT_PREFERENCES };
   if (!value || typeof value !== 'object' || Array.isArray(value)) return result;
   const data = value as Record<string, unknown>;
+  if (data.theme === 'dark' || data.theme === 'light' || data.theme === 'system') result.theme = data.theme;
   if (data.renderMode === '2d' || data.renderMode === '3d') result.renderMode = data.renderMode;
   if (data.quality === 'economy' || data.quality === 'balanced' || data.quality === 'high') result.quality = data.quality;
   if (data.frameLimit === 30 || data.frameLimit === 60 || data.frameLimit === 0) result.frameLimit = data.frameLimit;

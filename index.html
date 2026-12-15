@@ -4,16 +4,17 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#0b0d12" />
+    <meta name="theme-color" content="#07080b" />
     <title>버추얼 종이컵 — 물을 넘치지 않게</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
     <main id="app">
-      <canvas id="scene"></canvas>
-      <canvas id="scene3d" inert aria-label="기울기에 반응하는 3D 종이컵과 물" aria-describedby="cameraHint" hidden></canvas>
+      <div id="liveAnnouncer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+      <canvas id="scene" role="img" aria-label="기울기에 반응하는 2D 종이컵과 물 단면"></canvas>
+      <canvas id="scene3d" role="img" inert aria-label="기울기에 반응하는 3D 종이컵과 물" aria-describedby="cameraHint" hidden></canvas>
 
       <button id="btnSettings" class="settings-trigger" type="button" aria-haspopup="dialog" aria-controls="settingsDialog">
         <span aria-hidden="true">⚙</span> 설정
@@ -27,6 +28,10 @@
           <p id="settingsPauseHint" class="settings-intro">화면과 알림은 바로 적용됩니다.</p>
           <section class="settings-section" aria-labelledby="displayTitle">
             <h3 id="displayTitle">화면</h3>
+            <label class="setting-field" for="themeMode"><span>테마</span>
+              <select id="themeMode"><option value="dark">다크 · 기본</option><option value="light">라이트</option><option value="system">시스템 설정 따르기</option></select>
+            </label>
+            <p id="themeHint" class="setting-hint" role="status">어두운 화면을 기본으로 사용합니다.</p>
             <label class="setting-field" for="renderMode"><span>그래픽 모드</span>
               <select id="renderMode"><option value="3d">3D · 입체 종이컵</option><option value="2d">2D · 단면</option></select>
             </label>
@@ -51,7 +56,7 @@
           <section class="settings-section" aria-labelledby="waterTitle">
             <h3 id="waterTitle" tabindex="-1">다음 측정의 물</h3>
             <label class="range-label" for="fill">시작 물 높이 <output id="fillLabel" for="fill">72%</output></label>
-            <input id="fill" type="range" min="30" max="92" value="72" step="1" aria-describedby="fillHint" />
+            <input id="fill" type="range" min="30" max="92" value="72" step="1" aria-valuetext="72%" aria-describedby="fillHint" />
             <p id="fillHint" class="setting-hint">물이 많을수록 쉽게 넘칩니다. 다음 시작에 적용됩니다.</p>
             <label class="setting-toggle"><span>물 높이 유지<small id="keepFillHint">물이 줄지 않고 넘친 양만 기록합니다. 측정 중에도 바로 적용됩니다.</small></span><input id="keepFill" type="checkbox" role="switch" aria-describedby="keepFillHint" checked /></label>
             <button id="btnApplyFill" class="setting-button" type="button" hidden>현재 컵에도 이 높이 적용</button>
@@ -70,7 +75,7 @@
         <footer class="settings-footer"><button id="btnDoneSettings" class="btn btn--primary" type="button">닫기</button></footer>
       </dialog>
 
-      <header class="hud" aria-hidden="true">
+      <header class="hud" aria-label="측정 현황" aria-hidden="true">
         <div class="hud-left">
           <div class="chip">
             <span class="dot" id="dot"></span>
@@ -94,9 +99,9 @@
         </div>
       </header>
 
-      <canvas id="gauge" width="88" height="88"></canvas>
+      <canvas id="gauge" width="88" height="88" aria-hidden="true"></canvas>
 
-      <footer class="bar">
+      <footer class="bar" aria-label="측정 제어" aria-hidden="true">
         <button class="water-shortcut" type="button" data-open-water aria-haspopup="dialog" aria-controls="settingsDialog" hidden>
           <span>물 설정</span><strong data-water-summary>72% · 높이 유지</strong>
         </button>
@@ -105,7 +110,7 @@
         </div>
       </footer>
 
-      <section id="overlay" class="overlay">
+      <section id="overlay" class="overlay" aria-label="안내 및 결과">
         <div class="card title-card" id="cardIntro">
           <div class="title-art"><img src="/src/assets/title.png" alt="차 안의 컵 홀더에 놓인 물이 담긴 종이컵" /></div>
           <div class="title-content">
@@ -129,7 +134,7 @@
             측정이 시작될 때까지 휴대폰을 움직이지 마세요.
           </p>
           <div class="levelBox">
-            <canvas id="levelDial" width="140" height="140"></canvas>
+            <canvas id="levelDial" width="140" height="140" aria-hidden="true"></canvas>
             <div class="levelMeta">
               <div class="levelMeta__row">
                 <span>안정도</span><strong id="stability">—</strong>
@@ -140,7 +145,7 @@
             </div>
           </div>
           <div class="progress"><i id="progress"></i></div>
-          <p class="hint" id="levelHint">측정 중…</p>
+          <p class="hint" id="levelHint" role="status" aria-live="polite">측정 중…</p>
         </div>
 
         <div class="card" id="cardResult" hidden>
