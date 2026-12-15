@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 const MAX_BYTES = 2 * 1024 * 1024;
 const rootFiles = new Set([
   '.editorconfig', '.env.example', '.gitattributes', '.gitignore',
-  'AGENTS.md', 'README.md', 'SECURITY.md', 'index.html',
-  'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts',
+  'AGENTS.md', 'LICENSE', 'README.md', 'SECURITY.md', 'THIRD_PARTY_NOTICES.md',
+  'index.html', 'package.json', 'package-lock.json', 'tsconfig.json', 'vite.config.ts',
 ]);
 const forbiddenPart = /^(?:\.(?:agents|codex|claude|opencode|obsidian|harness|superpowers|gstack|omo|worktrees|local|local-work-records)|vault|obsidian-vault|local|private|internal|secrets|credentials|certs)$/i;
 const forbiddenFile = /(?:^|\/)(?:\.env(?:\..*)?|\.npmrc|id_(?:rsa|ed25519)|LOCAL\.md|NOTES\.md)$|\.(?:local\.[^/]+|pem|key|crt|cer|p12|pfx|jks|keystore|bak|backup|zip|7z|lnk|url)$/i;

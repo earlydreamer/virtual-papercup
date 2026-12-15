@@ -1,0 +1,26 @@
+Copyright (c) 2026 earlydreamer
+
+All rights reserved.
+
+This repository is source-available for public viewing, personal study, and local execution only.
+
+Permission is granted to view the source code in this repository and to run it locally on your own device for personal, non-commercial use.
+
+Without prior written permission from the copyright holder (contact@earlydreamer.dev), you may not:
+- distribute, host, mirror, or publish this software or its built artifacts;
+- modify, adapt, translate, or distribute derivative works;
+- use this software, in whole or in part, for any commercial purpose or hosted service.
+
+Third-party open-source components included in or required by this software remain subject to their respective licenses listed in THIRD_PARTY_NOTICES.md.
+
+---
+
+버추얼 종이컵 소스 공개 및 이용 조건 안내
+
+이 저장소의 소스 코드는 열람, 개인 학습 및 개인 기기에서의 로컬 실행 목적에 한해 공개되어 있습니다.
+저작권자(contact@earlydreamer.dev)의 사전 서면 허가 없이 다음 행위를 할 수 없습니다.
+- 본 소프트웨어 또는 빌드 산출물의 재배포, 호스팅, 미러링, 게시
+- 본 소프트웨어의 변형·수정 및 파생물 배포
+- 상업적 목적 또는 공개 서비스 제공을 위한 이용
+
+포함되거나 의존하는 서드파티 오픈소스 구성요소에는 THIRD_PARTY_NOTICES.md에 적힌 각 라이선스가 적용됩니다.
