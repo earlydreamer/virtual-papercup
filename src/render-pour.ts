@@ -22,25 +22,25 @@ interface ThemePourStyle {
 
 const THEME_POUR_STYLES: Record<ResolvedTheme, ThemePourStyle> = {
   dark: {
-    wetColor: '#1b3842',
-    wetInitialOpacity: 0.08,
-    wetStepOpacity: 0.005,
-    wetMaxOpacity: 0.26,
-    wetRoughness: 0.1,
-    wetClearcoat: 0.85,
-    ringColor: '#9bc4cc',
-    ringMaxOpacity: 0.14,
+    wetColor: '#254e5d',
+    wetInitialOpacity: 0.16,
+    wetStepOpacity: 0.012,
+    wetMaxOpacity: 0.48,
+    wetRoughness: 0.08,
+    wetClearcoat: 0.92,
+    ringColor: '#aed6e0',
+    ringMaxOpacity: 0.22,
     sprayColor: [0.62, 0.77, 0.79],
   },
   light: {
-    wetColor: '#88aab8',
-    wetInitialOpacity: 0.055,
-    wetStepOpacity: 0.004,
-    wetMaxOpacity: 0.19,
-    wetRoughness: 0.08,
-    wetClearcoat: 0.9,
-    ringColor: '#5f8ea0',
-    ringMaxOpacity: 0.15,
+    wetColor: '#487990',
+    wetInitialOpacity: 0.16,
+    wetStepOpacity: 0.012,
+    wetMaxOpacity: 0.42,
+    wetRoughness: 0.06,
+    wetClearcoat: 0.95,
+    ringColor: '#356f8a',
+    ringMaxOpacity: 0.26,
     sprayColor: [0.30, 0.56, 0.68],
   },
 };
@@ -74,11 +74,11 @@ function createSoftPuddleAlphaMap(size = 64): THREE.DataTexture {
     const angle = Math.atan2(v, u);
     const wobble = 0.045 * Math.sin(angle * 3) + 0.03 * Math.cos(angle * 5 + 0.7);
     const r = d / (1 + wobble);
-    if (r <= 0.24) return 1;
-    if (r >= 0.9) return 0;
-    const t = (r - 0.24) / (0.9 - 0.24);
+    if (r <= 0.38) return 1;
+    if (r >= 0.92) return 0;
+    const t = (r - 0.38) / (0.92 - 0.38);
     const s = t * t * (3 - 2 * t);
-    return (1 - s) * (1 - s);
+    return Math.pow(1 - s, 1.3);
   });
 }
 
