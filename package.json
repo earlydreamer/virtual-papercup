@@ -1,7 +1,7 @@
 {
   "name": "virtual-papercup",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "종이컵에 담긴 물이 넘치지 않게 운전하는 습관 훈련 앱 (이니셜 D 두부배달 오마주)",
   "scripts": {

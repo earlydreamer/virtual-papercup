@@ -13,6 +13,7 @@ const STEP = 1 / 90;
 const FLOOR = -1.65;
 const TAU = Math.PI * 2;
 export interface Source { angle: number; halfArc: number; rate: number; velocity: Vec3 }
+type Emission = Source & { radius: number };
 export interface Parcel { position: Vec3; velocity: Vec3; age: number; volume: number; radius: number; chain: number; phase: number; angle: number; halfArc: number; breakupAge: number }
 export interface Particle { position: Vec3; velocity: Vec3; life: number; duration: number; size: number; fine: boolean }
 export interface Impact { x: number; z: number; strength: number }
@@ -191,7 +192,7 @@ export class LiquidStream {
     this.accumulator += Math.min(Math.max(seconds, 0), 0.05) * FLIGHT_TIME_SCALE;
     const gravity = cupGravity(tilt);
     // 구간의 세기 순서가 바뀌어도 기존 궤적은 가까운 출발 구간에 연결합니다.
-    const assigned: (Source | undefined)[] = Array(MAX_STREAMS);
+    const assigned = Array<Emission | null>(MAX_STREAMS).fill(null);
     for (const source of sources) {
       let best = -1, score = Infinity;
       for (let i = 0; i < MAX_STREAMS; i++) {
@@ -201,7 +202,11 @@ export class LiquidStream {
           ? Math.abs(Math.atan2(Math.sin(source.angle - last.angle), Math.cos(source.angle - last.angle))) : 10 + i;
         if (distance < score) { score = distance; best = i; }
       }
-      if (best >= 0) assigned[best] = source;
+      if (best >= 0) {
+        // 방출 반지름은 적분 서브스텝마다 바뀌지 않습니다.
+        const { x, y, z } = source.velocity;
+        assigned[best] = { ...source, radius: streamRadius(source.rate, Math.hypot(x, y, z)) };
+      }
     }
     while (this.accumulator + 1e-10 >= STEP) {
       this.accumulator = Math.max(0, this.accumulator - STEP);
@@ -238,18 +243,21 @@ export class LiquidStream {
         }
         // 표본마다 작은 입자로 바꾸지 않고, 가늘어진 목 뒤의 짧은 덩어리를 넘깁니다.
         let cut = lane.findIndex(p => parcelSection(p).pinched);
-        if (cut < 0 && lane.length >= 4 && lane.at(-1)!.age > lane.at(-1)!.breakupAge * 1.3) cut = lane.length - 4;
+        const oldest = lane[lane.length - 1];
+        if (cut < 0 && lane.length >= 4 && oldest && oldest.age > oldest.breakupAge * 1.3) {
+          cut = lane.length - 4;
+        }
         if (cut >= 0 && lane.length - cut >= 4) this.detach(lane, cut);
-        const source = assigned[i];
-        if (!source || source.rate < 0.0003) { this.active[i] = 0; continue; }
-        const position = { x: Math.cos(source.angle) * 1.025, y: 0.395, z: Math.sin(source.angle) * 1.025 };
+        const emission = assigned[i];
+        if (!emission || emission.rate < 0.0003) { this.active[i] = 0; continue; }
+        const { angle, rate, radius, velocity, halfArc } = emission;
+        const position = { x: Math.cos(angle) * 1.025, y: 0.395, z: Math.sin(angle) * 1.025 };
         const last = lane[0];
         if (!this.active[i] || (last && Math.hypot(last.position.x - position.x, last.position.z - position.z) > 0.25)) this.chains[i]!++;
         this.active[i] = 1;
-        const radius = streamRadius(source.rate, Math.hypot(source.velocity.x, source.velocity.y, source.velocity.z));
-        const phase = this.time * 32 + source.angle * 2;
-        lane.unshift({ position, velocity: { ...source.velocity }, age: 0, volume: source.rate * STEP,
-          radius, chain: this.chains[i]!, phase, angle: source.angle, halfArc: source.halfArc,
+        const phase = this.time * 32 + angle * 2;
+        lane.unshift({ position, velocity: { ...velocity }, age: 0, volume: rate * STEP,
+          radius, chain: this.chains[i]!, phase, angle, halfArc,
           breakupAge: 0.28 + Math.min(0.22, radius * 0.9) + 0.035 * Math.sin(phase * 0.63) });
         if (lane.length > HISTORY) lane.length = HISTORY;
       }

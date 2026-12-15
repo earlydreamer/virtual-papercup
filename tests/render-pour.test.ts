@@ -4,6 +4,20 @@ import * as THREE from 'three';
 import { FRAGMENT_RINGS, PourRenderer } from '../src/render-pour.ts';
 import { FLIGHT_TIME_SCALE } from '../src/core/liquid-stream.ts';
 
+test('유출이 없으면 투명 물줄기·입자·파문을 렌더 목록에서 제외한다', () => {
+  const scene = new THREE.Scene();
+  const renderer = new PourRenderer(scene);
+  renderer.draw(1 / 30, 720);
+  assert.ok(scene.children.every(child => !child.visible));
+  renderer.simulation.emit({ x: 0, y: 0.4, z: 0 }, { x: 0, y: -1, z: 0 }, 0.02);
+  renderer.simulation.update({ x: 0, y: 0 }, [], 0.03);
+  renderer.draw(0.03, 720);
+  assert.ok(scene.children.some(child => child.visible));
+  renderer.reset();
+  renderer.draw(1 / 30, 720);
+  assert.ok(scene.children.every(child => !child.visible));
+});
+
 test('유출 방향이 회전하는 동안 메시와 법선이 유한하며 초기화 뒤 이전 면이 남지 않는다', () => {
   const scene = new THREE.Scene();
   const renderer = new PourRenderer(scene);

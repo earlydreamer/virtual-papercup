@@ -71,6 +71,7 @@ export class PourRenderer {
     for (let i = 0; i < 20; i++) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 40), new THREE.MeshBasicMaterial({ color: '#8faeb3', transparent: true, opacity: 0, depthWrite: false }));
       ring.rotation.x = -Math.PI / 2;
+      ring.visible = false;
       this.rings.push(ring);
       scene.add(ring);
       const patch = new THREE.Mesh(new THREE.CircleGeometry(1, 32), new THREE.MeshPhysicalMaterial({ color: '#162f36', transparent: true, opacity: 0, roughness: 0.13, clearcoat: 0.8, depthWrite: false }));
@@ -85,11 +86,36 @@ export class PourRenderer {
     this.simulation.reset();
     this.ringAges.fill(1);
     this.wet.forEach(p => { p.visible = false; p.material.opacity = 0; });
+    this.rings.forEach(ring => { ring.visible = false; });
+  }
+
+  /** 첫 넘침 시 셰이더 컴파일 멈춤을 막기 위해 대표 메시를 일시 활성화합니다. */
+  withShadersVisible(fn: () => void): void {
+    const targets: THREE.Object3D[] = [
+      this.tubes[0]!, this.drops, this.spray, this.rings[0]!, this.wet[0]!,
+    ];
+    const prevVisible = targets.map(t => t.visible);
+    const prevDropCount = this.drops.count;
+    for (const t of targets) t.visible = true;
+    this.drops.count = 1;
+    try { fn(); } finally {
+      this.drops.count = prevDropCount;
+      for (let i = 0; i < targets.length; i++) targets[i]!.visible = prevVisible[i]!;
+    }
   }
 
   private drawTube(mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshPhysicalMaterial>, lane: Parcel[], sourceOnly = false): void {
     const positions = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
     const indices = mesh.geometry.index!;
+    mesh.visible = lane.length > 0;
+    if (!mesh.visible) {
+      if (mesh.geometry.drawRange.count > 0) {
+        mesh.geometry.setDrawRange(0, 0);
+        indices.array.fill(0);
+        indices.needsUpdate = true;
+      }
+      return;
+    }
     let count = 0;
     // 프레임마다 바뀌는 입력이 90Hz 표본에 계단처럼 남지 않도록 표시 곡선만 보간합니다.
     // 물리 위치와 입자 속도는 그대로 유지합니다.
@@ -202,7 +228,10 @@ export class PourRenderer {
       const mesh = this.fragments[i]!, fragment = this.simulation.fragments[i];
       mesh.visible = !!fragment;
       if (fragment) this.drawFragment(mesh, fragment);
-      else { mesh.geometry.setDrawRange(0, 0); mesh.geometry.index!.array.fill(0); }
+      else if (mesh.geometry.drawRange.count > 0) {
+        mesh.geometry.setDrawRange(0, 0);
+        mesh.geometry.index!.array.fill(0);
+      }
     }
     let drops = 0, fine = 0;
     const positions = this.spray.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -227,9 +256,11 @@ export class PourRenderer {
       }
     }
     this.drops.count = drops;
-    this.drops.instanceMatrix.needsUpdate = true;
+    this.drops.visible = drops > 0;
+    if (drops > 0) this.drops.instanceMatrix.needsUpdate = true;
     this.spray.geometry.setDrawRange(0, fine);
-    positions.needsUpdate = sizes.needsUpdate = fades.needsUpdate = true;
+    this.spray.visible = fine > 0;
+    if (fine > 0) positions.needsUpdate = sizes.needsUpdate = fades.needsUpdate = true;
     this.spray.material.uniforms.pixelScale!.value = pixelHeight * 1.5;
     for (const impact of this.simulation.impacts) {
       if (Math.hypot(impact.x, impact.z) > 7) continue;
@@ -250,10 +281,13 @@ export class PourRenderer {
       this.ringAges[idx] = 0;
     }
     for (let i = 0; i < this.rings.length; i++) {
-      this.ringAges[i]! += dt;
-      const age = this.ringAges[i]!;
+      const prevAge = this.ringAges[i]!;
       const ring = this.rings[i]!;
+      if (prevAge >= 0.4 && !ring.visible) continue;
+      const age = prevAge + dt;
+      this.ringAges[i] = age;
       ring.material.opacity = Math.max(0, 1 - age / 0.4) * 0.13;
+      ring.visible = age < 0.4;
       ring.scale.setScalar(0.03 + age * 0.55);
     }
   }

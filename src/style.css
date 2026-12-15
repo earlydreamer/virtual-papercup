@@ -27,6 +27,7 @@ body {
     -apple-system, BlinkMacSystemFont, 'Pretendard', 'Apple SD Gothic Neo',
     'Malgun Gothic', system-ui, sans-serif;
   overscroll-behavior: none;
+  touch-action: manipulation;
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -34,6 +35,7 @@ body {
 
 #app {
   position: relative;
+  height: 100%;
   height: 100dvh;
   width: 100%;
   overflow: hidden;
@@ -92,6 +94,8 @@ body {
   padding: 0;
   width: min(420px, 100%);
   max-width: 100%;
+  height: 100%;
+  max-height: 100%;
   height: 100dvh;
   max-height: 100dvh;
   border: 0;
@@ -102,8 +106,11 @@ body {
   overflow: hidden;
   font-size: 14px;
 }
+.settings-panel:not([open]) { display: none; }
 .settings-panel[open] { display: flex; flex-direction: column; }
 .settings-panel::backdrop { background: #02070a66; }
+.settings-panel--fallback { position: fixed; z-index: 6; }
+.settings-backdrop { position: fixed; inset: 0; z-index: 5; background: #02070a66; }
 .settings-header {
   display: flex;
   align-items: center;
@@ -145,7 +152,7 @@ body {
 .setting-toggle { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 56px; padding: 10px 0; cursor: pointer; }
 .setting-toggle small { display: block; margin-top: 5px; font-size: 12px; line-height: 1.6; color: #a9bbc9; }
 .setting-toggle input { flex: 0 0 auto; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
-.setting-button, .camera-buttons button, .ready-settings button {
+.setting-button {
   min-height: 44px;
   padding: 10px 14px;
   border: 1px solid #ffffff24;
@@ -156,8 +163,7 @@ body {
   font-size: 13px;
   cursor: pointer;
 }
-.camera-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 8px; }
-#btnResetView { width: 100%; }
+#btnResetView { width: 100%; margin-bottom: 6px; }
 .range-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .range-label output { font-size: 20px; font-weight: 650; color: var(--accent); font-variant-numeric: tabular-nums; }
 #fill { display: block; width: 100%; min-height: 44px; margin: 6px 0 0; accent-color: var(--accent); }
@@ -170,16 +176,31 @@ body {
 button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
 .water-shortcut { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 1px solid #ffffff1a; border-radius: 10px; background: #111b24dd; color: #a9bbc9; font: inherit; cursor: pointer; }
 .water-shortcut strong { color: #dce9f2; font-weight: 500; }
-.ready-settings { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 6px 0 14px; font-size: 13px; color: #c3d4e0; }
 @media (max-width: 600px) {
-  .settings-panel { inset: auto 0 0; margin: auto 0 0; width: 100%; height: 88dvh; max-height: 88dvh; border: 1px solid #ffffff20; border-radius: 22px 22px 0 0; }
+  .settings-panel {
+    inset: auto 0 0;
+    margin: auto 0 0;
+    width: 100%;
+    height: 88%;
+    max-height: 88%;
+    height: 88dvh;
+    max-height: 88dvh;
+    border: 1px solid #ffffff20;
+    border-radius: 22px 22px 0 0;
+  }
   .settings-header { padding: 18px 20px 14px; }
   .settings-content { padding: 0 20px 18px; }
   .settings-footer { padding-left: 20px; padding-right: 20px; }
   .water-shortcut { flex-direction: column; align-items: flex-start; gap: 3px; font-size: 11px; }
 }
 @media (max-height: 520px) {
-  .settings-panel { height: 100dvh; max-height: 100dvh; border-radius: 0; }
+  .settings-panel {
+    height: 100%;
+    max-height: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
@@ -202,18 +223,36 @@ button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
   pointer-events: none;
 }
 
+.hud-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   padding: 7px 12px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(17, 27, 36, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.09);
   color: #b9c4d2;
   font-size: 12.5px;
   letter-spacing: 0.01em;
-  backdrop-filter: blur(8px);
+}
+
+.fps-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: rgba(17, 27, 36, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .dot {
@@ -411,6 +450,10 @@ button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
   min-height: 17px;
 }
 
+.hint[data-motion-status]:empty {
+  display: none;
+}
+
 /* ---------- 기준 설정 ---------- */
 
 .levelBox {
@@ -509,10 +552,11 @@ button:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
 .title-content .sub { margin-bottom: 14px; }
 .safety-card { display: flex; gap: 12px; padding: 13px 14px; margin: 0 0 15px; border: 1px solid #e2b642; border-radius: 12px; background: #ffe5a2; color: #352400; font-size: 13px; line-height: 1.5; }
 .safety-card > span { font-size: 20px; line-height: 1.3; }
-.safety-card strong { font-weight: 750; }
+.safety-card strong { font-weight: 750; word-break: keep-all; }
 .safety-card p { margin: 3px 0 0; color: #5a4210; }
 .title-actions { display: flex; gap: 8px; }
 .title-actions .btn { margin-top: 8px; }
 .title-hint { margin: 12px 0 0; color: #a9bbc9; font-size: 12px; line-height: 1.5; text-align: center; }
 .title-content .hint:empty { display: none; }
+.title-version { margin: 8px 0 -6px; text-align: center; font-size: 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
 @media (max-height: 700px) { .title-art { height: 120px; } .title-content { padding-top: 14px; } }

@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, root, 'PCUP_');
@@ -19,6 +21,7 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: plain ? [] : [basicSsl()],
+    define: { __APP_VERSION__: JSON.stringify(pkg.version) },
     // public/의 검토되지 않은 파일이 산출물에 자동 복사되는 경로를 닫습니다.
     publicDir: false,
     server: {
@@ -35,6 +38,7 @@ export default defineConfig(({ mode }) => {
     },
     preview: { host, port: 4173, strictPort: true, allowedHosts },
     build: {
+      target: 'es2020',
       sourcemap: false,
       // 상수 배열을 점으로 연결한 문자열로 바꾸면 UUID 표가 IP 주소로 오인됩니다.
       // 원래 배열 구조를 보존하고 이름·공백만 축소해 산출물 검사를 유지합니다.
