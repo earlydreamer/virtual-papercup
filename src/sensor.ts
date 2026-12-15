@@ -48,7 +48,7 @@ export function subscribeMotion(
         y: a.y != null && Number.isFinite(a.y) ? a.y : 0,
         z: a.z != null && Number.isFinite(a.z) ? a.z : 0,
       },
-      e.timeStamp || performance.now(),
+      Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : performance.now(),
     );
   };
   window.addEventListener('devicemotion', handler);

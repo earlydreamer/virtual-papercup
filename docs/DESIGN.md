@@ -19,8 +19,8 @@
 | 글래스 계기판 | `--surface-glass` | `rgba(18, 20, 26, 0.84)` | `rgba(251, 250, 246, 0.90)` | `.chip`, `.stats`, `.settings-trigger`, `.water-shortcut` |
 | 주 텍스트 | `--ink-primary` | `#f2efe9` | `#17191d` | 제목, 지표 수치, 선택된 세그먼트 레이블 |
 | 보조 텍스트 | `--ink-secondary` | `#d6d1c7` | `#31353d` | 소개 문구, 고스트 버튼, 상태 칩 |
-| 설명 텍스트 | `--ink-muted` | `#b8b3a9` | `#50545d` | 힌트, 토글 부설명, 비선택 세그먼트 |
-| 미세 라벨 | `--ink-subtle` | `#a8a399` | `#595d66` | HUD 항목명, 슬라이더 눈금, 버전 |
+| 설명 텍스트 | `--ink-muted` | `#c4bfb5` | `#50545d` | 힌트, 토글 부설명, 비선택 세그먼트 |
+| 미세 라벨 | `--ink-subtle` | `#b9b4aa` | `#595d66` | HUD 항목명, 슬라이더 눈금, 버전 |
 
 ### 경계선·할로겐·워터·경고
 
@@ -30,7 +30,7 @@
 | 카드 외곽선 | `--border-surface` | `rgba(242, 239, 233, 0.13)` | `rgba(42, 34, 22, 0.10)` | 카드, 그룹 박스, 글래스 HUD 테두리 |
 | 림 하이라이트 | `--rim-highlight` | `rgba(240, 179, 84, 0.18)` | `rgba(166, 90, 0, 0.14)` | 상단 `inset 0 1px 0` 반사선 |
 | 세그먼트 썸 경계 | `--seg-thumb-border` | `#b28742` | `#6d6a62` | 선택 세그먼트 썸 외곽선(3:1 이상) |
-| 컨트롤 경계 | `--border-control` | `#6c727e` | `#75726a` | 보조 버튼 외곽선(3:1 이상) |
+| 컨트롤 경계 | `--border-control` | `#6c727e` | `#75726a` | 보조 버튼(`.btn--ghost`, `.setting-button`), 글래스 액션(`.settings-trigger`, `.water-shortcut`) 외곽선(3:1 이상) |
 | 스위치 OFF | `--switch-off-border` | `#767b87` | `#6d6b64` | 비활성 스위치 외곽선(4:1 이상) |
 | 슬라이더 비활성 트랙 | `--slider-track-off` | `#626875` | `#8c887e` | 슬라이더 채움 바깥 구간, 진행 트랙 |
 | 할로겐 강조 배경 | `--halogen` | `#f0b354` | `#a65a00` | 다크 주요 CTA, 안전 카드 좌측 바 |
@@ -104,7 +104,7 @@
 
 - **주요 행동에만 CTA 토큰 적용**: 한 카드에서 두 개 이상의 버튼에 `--cta-bg`를 쓰지 않습니다.
 - **물·센서와 경고 색 분리**: 수위·활성 토글·진행 바에는 `--water`를, 위험과 넘침 알림에만 `--danger-*`를 사용합니다.
-- **구형 WebView 호환 유지**: Android 7.0 WebView와 iOS 12 WebKit 호환을 위해 CSS 중첩 문법, `color-mix()`, `@starting-style`을 사용하지 않습니다. `clamp()` 높이에는 앞줄에 고정/뷰포트 높이 폴백을 두고, iOS 12 `flex gap` 보완은 모바일 `ios-legacy/iphone5s.css`에 유지합니다.
+- **구형 WebView 호환 유지**: Android WebView(Play 스토어로 갱신된 Chromium 기반)와 iOS 12 WebKit 호환을 위해 CSS 중첩 문법, `color-mix()`, `@starting-style`을 사용하지 않습니다. `max()` 여백과 `clamp()` 높이에는 앞줄에 고정/뷰포트 폴백을 두고, iOS 12 `flex gap` 보완은 모바일 `ios-legacy/iphone5s.css`에 유지합니다.
 - **하드코딩 색상 금지**: `style.css`와 모바일 확장 CSS에 임의의 16진 색상이나 RGBA 값을 직접 넣지 않고 시맨틱 토큰을 참조합니다.
 - **옵션 3D 마크업 계약 유지**: `#renderMode`의 3D 선택 버튼은 `<button class="segmented__item" type="button" role="radio" value="3d" ...>3D 입체</button>` 한 줄 구조를 유지해 iOS 12 2D 전용 빌드의 제거 정규식이 정상 동작하게 합니다.
 

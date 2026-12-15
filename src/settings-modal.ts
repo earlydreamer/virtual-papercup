@@ -147,7 +147,7 @@ export function settingsModalFor(
 
   backdrop.addEventListener('click', () => modal.close());
   document.addEventListener('focusin', (event) => {
-    if (modal.open && event.target instanceof Node && !dialog.contains(event.target)) title?.focus();
+    if (modal.visible && event.target instanceof Node && !dialog.contains(event.target)) title?.focus();
   });
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') {

@@ -60,6 +60,7 @@ let gaugeWidth = 88;
 let gaugeHeight = 88;
 const levelDial = must<HTMLCanvasElement>('#levelDial');
 const lctx = context2d(levelDial);
+let levelDialSize = 128;
 
 const elSpills = must<HTMLElement>('#spills');
 const spillsStat = elSpills.closest<HTMLElement>('.stat') ?? elSpills;
@@ -102,6 +103,7 @@ let levelReturnCard: 'intro' | 'result' = 'intro';
 let levelStart = 0;
 let levelSamples: MotionSample[] = [];
 let levelStabilityDisplay: number | null = null;
+let levelHintStable: boolean | null = null;
 let lastSample: MotionSample | null = null;
 let lastT = 0;
 const renderBudget = new RenderBudget();
@@ -158,6 +160,10 @@ function resize(): void {
   gaugeCanvas.width = Math.round(gaugeWidth * dpr);
   gaugeCanvas.height = Math.round(gaugeHeight * dpr);
   gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  levelDialSize = levelDial.clientWidth || 128;
+  levelDial.width = Math.round(levelDialSize * dpr);
+  levelDial.height = Math.round(levelDialSize * dpr);
+  lctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   renderer3d?.resize(rect.width, rect.height);
   renderBudget.invalidate();
 }
@@ -448,8 +454,7 @@ function syncCanvasAccessibility(measuring: boolean): void {
   const show2d = measuring && activeRenderMode === '2d';
   canvas.setAttribute('aria-hidden', String(!show2d));
   canvas3d.toggleAttribute('inert', !show3d);
-  if (show3d) canvas3d.tabIndex = 0;
-  else canvas3d.removeAttribute('tabindex');
+  canvas3d.removeAttribute('tabindex');
   // inert 미지원 브라우저에서도 카드 뒤의 캔버스를 접근성 트리에서 제외합니다.
   if (!('inert' in HTMLElement.prototype) || !show3d) canvas3d.setAttribute('aria-hidden', String(!show3d));
   else canvas3d.removeAttribute('aria-hidden');
@@ -494,6 +499,10 @@ function setState(text: string): void {
   syncAppState();
 }
 
+function setLevelHint(text: string): void {
+  if (elLevelHint.textContent !== text) elLevelHint.textContent = text;
+}
+
 function fmtClock(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
@@ -511,6 +520,7 @@ function beginLeveling(): void {
   levelStart = performance.now();
   levelSamples = [];
   levelStabilityDisplay = null;
+  levelHintStable = null;
   calibration = null;
   lastSample = null;
   pointerTilt = null;
@@ -519,8 +529,8 @@ function beginLeveling(): void {
   elStability.textContent = '—';
   elCountdown.textContent = `${(LEVEL_MS / 1000).toFixed(1)}s`;
   elProgress.style.width = '0%';
-  elLevelHint.textContent = sensorReady ? '측정 중…' : '센서 없이 체험 모드로 진행합니다';
-  drawLevelDial(lctx, 140, 0, resolvedTheme);
+  setLevelHint(sensorReady ? '측정 중…' : '센서 없이 체험 모드로 진행합니다');
+  drawLevelDial(lctx, levelDialSize, 0, resolvedTheme);
   showCard('level', must<HTMLElement>('#levelTitle'));
 }
 
@@ -668,24 +678,32 @@ function frame(t: number): void {
 
       if (!sensorReady) {
         elStability.textContent = '100%';
-        drawLevelDial(lctx, 140, 1, resolvedTheme);
+        drawLevelDial(lctx, levelDialSize, 1, resolvedTheme);
       } else {
         const rawStab = measureStability(levelSamples);
         if (rawStab === null) {
+          levelHintStable = null;
           elStability.textContent = '—';
-          drawLevelDial(lctx, 140, 0, resolvedTheme);
-          elLevelHint.textContent = !platform.requiresRealMotion && elapsed >= 400
-            ? '센서 응답이 없어 기본 자세로 준비하고 있습니다…'
-            : '센서 신호를 확인하고 있습니다…';
+          drawLevelDial(lctx, levelDialSize, 0, resolvedTheme);
+          setLevelHint(
+            !platform.requiresRealMotion && elapsed >= 400
+              ? '센서 응답이 없어 기본 자세로 준비하고 있습니다…'
+              : '센서 신호를 확인하고 있습니다…',
+          );
         } else {
+          const alpha = 1 - Math.pow(1 - 0.28, Math.max(dt, 1) / 16.7);
           levelStabilityDisplay = levelStabilityDisplay === null
             ? rawStab
-            : levelStabilityDisplay + (rawStab - levelStabilityDisplay) * 0.28;
+            : levelStabilityDisplay + (rawStab - levelStabilityDisplay) * alpha;
           const shown = levelStabilityDisplay;
           elStability.textContent = `${Math.round(shown * 100)}%`;
-          drawLevelDial(lctx, 140, shown, resolvedTheme);
-          elLevelHint.textContent =
-            shown > 0.8 ? '좋습니다. 그대로 유지하세요' : '차가 흔들리고 있습니다. 정지 상태를 유지하세요';
+          drawLevelDial(lctx, levelDialSize, shown, resolvedTheme);
+          if (levelHintStable === null) levelHintStable = shown > 0.8;
+          else if (levelHintStable && shown <= 0.74) levelHintStable = false;
+          else if (!levelHintStable && shown >= 0.82) levelHintStable = true;
+          setLevelHint(
+            levelHintStable ? '좋습니다. 그대로 유지하세요' : '차가 흔들리고 있습니다. 정지 상태를 유지하세요',
+          );
         }
       }
 
@@ -843,6 +861,7 @@ document.addEventListener('visibilitychange', () => {
   if (mode === 'leveling') {
     levelSamples = [];
     levelStabilityDisplay = null;
+    levelHintStable = null;
     levelStart = performance.now();
   }
 });
@@ -937,7 +956,7 @@ if (import.meta.env.DEV && params.has('card')) {
       elProgress.style.width = '62%';
       elStability.textContent = '94%';
       elCountdown.textContent = '0.6s';
-      drawLevelDial(lctx, 140, 0.94, resolvedTheme);
+      drawLevelDial(lctx, levelDialSize, 0.94, resolvedTheme);
     } else if (c === 'result') {
       must<HTMLElement>('#resSpills').textContent = '3';
       must<HTMLElement>('#resTime').textContent = '12:40';

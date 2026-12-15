@@ -296,6 +296,18 @@ test('showModal 미지원 환경에서도 폴백 백드롭과 함께 닫기 전�
     dialog.dispatchEvent(createEvent('keydown', { key: 'Tab' }));
     assert.equal(skippedRadio.focused, false);
     assert.equal(selectedRadio.focused, true);
+
+    // Fallback focusin guard keeps focus inside dialog while closing transition is active.
+    const outside = new FakeElement();
+    modal.close();
+    assert.equal(modal.open, false);
+    assert.equal(modal.visible, true);
+    heading.focused = false;
+    for (const fn of docListeners.get('focusin') ?? []) {
+      fn(createEvent('focusin', { target: outside }));
+    }
+    assert.equal(heading.focused, true);
+    dialog.dispatchEvent(createEvent('animationend', { target: dialog }));
   } finally {
     g.document = prevDocument;
     g.Node = prevNode;

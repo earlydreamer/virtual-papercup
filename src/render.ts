@@ -389,7 +389,14 @@ export function drawLevelDial(
   const cy = size / 2;
   const r = size / 2 - 10;
 
-  ctx.clearRect(0, 0, size, size);
+  if (ctx.canvas) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  } else {
+    ctx.clearRect(0, 0, size, size);
+  }
 
   ctx.save();
   ctx.strokeStyle = light ? '#6d6b64' : '#767b87';
