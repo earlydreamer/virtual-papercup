@@ -12,6 +12,7 @@ import { settingsModalFor } from './settings-modal.ts';
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, resetPresentation } from './preferences.ts';
 import type { FrameLimit, Preferences, Quality, RenderMode } from './preferences.ts';
 import { RenderBudget } from './render-budget.ts';
+import { initUiFeedback, pulseElement } from './ui-feedback.ts';
 
 let preferences: Preferences;
 try { preferences = loadPreferences(localStorage); } catch { preferences = { ...DEFAULT_PREFERENCES }; }
@@ -23,14 +24,16 @@ type Mode = 'idle' | 'leveling' | 'running' | 'stopped';
 const canvas = must<HTMLCanvasElement>('#scene');
 const ctx = context2d(canvas);
 const canvas3d = must<HTMLCanvasElement>('#scene3d');
+const appEl = must<HTMLElement>('#app');
 const renderMode = must<HTMLSelectElement>('#renderMode');
 const renderStatus = must<HTMLElement>('#renderStatus');
 const cameraOptions = must<HTMLElement>('#cameraOptions');
 const qualityOptions = must<HTMLElement>('#qualityOptions');
 const settingsDialog = must<HTMLDialogElement>('#settingsDialog');
-const settingsModal = settingsModalFor(settingsDialog, must<HTMLElement>('#app'));
+const settingsModal = settingsModalFor(settingsDialog, appEl);
 const settingsButton = must<HTMLButtonElement>('#btnSettings');
 const saveStatus = must<HTMLElement>('#settingsSaveStatus');
+const applyFillStatus = must<HTMLElement>('#applyFillStatus');
 const graphicsNotice = must<HTMLElement>('#graphicsNotice');
 let settingsOpenedAt: number | null = null;
 let settingsReturnFocus: HTMLElement | null = null;
@@ -48,9 +51,11 @@ const levelDial = must<HTMLCanvasElement>('#levelDial');
 const lctx = context2d(levelDial);
 
 const elSpills = must<HTMLElement>('#spills');
+const spillsStat = elSpills.closest<HTMLElement>('.stat') ?? elSpills;
 const elClock = must<HTMLElement>('#clock');
 const elWater = must<HTMLElement>('#water');
 const elState = must<HTMLElement>('#state');
+const hudChip = must<HTMLElement>('.chip');
 const elFps = must<HTMLElement>('#fpsBadge');
 const hud = must<HTMLElement>('.hud');
 const waterShortcut = must<HTMLButtonElement>('[data-open-water]');
@@ -184,6 +189,7 @@ function fallbackTo2d(message: string): void {
   preferences.renderMode = '2d';
   graphicsNotice.textContent = message;
   graphicsNotice.hidden = false;
+  pulseElement(graphicsNotice, 'is-entering', 320);
   persistPreferences();
   renderer3d?.dispose();
   renderer3d = null;
@@ -199,8 +205,9 @@ renderMode.addEventListener('change', () => {
   preferences.renderMode = renderMode.value as RenderMode;
   void selectRenderMode();
 });
-must<HTMLButtonElement>('#btnResetView').addEventListener('click', () => {
+must<HTMLButtonElement>('#btnResetView').addEventListener('click', (e) => {
   renderer3d?.resetView();
+  pulseElement(e.currentTarget as HTMLElement, 'is-confirmed', 560);
 });
 
 function persistPreferences(): void {
@@ -234,6 +241,10 @@ function syncPreferences(): void {
   must<HTMLElement>('#vibrationHint').textContent = vibrationAvailable
     ? '물이 넘칠 때 진동으로 알려줍니다.' : '이 브라우저는 진동을 지원하지 않습니다.';
   elFill.value = String(preferences.fill);
+  const min = Number(elFill.min) || 30;
+  const max = Number(elFill.max) || 92;
+  const pct = max > min ? Math.max(0, Math.min(100, ((preferences.fill - min) / (max - min)) * 100)) : 0;
+  elFill.style.setProperty('--fill-pct', `${pct}%`);
   elFillLabel.textContent = `${preferences.fill}%`;
   elKeepFill.checked = preferences.keepFill;
   for (const summary of document.querySelectorAll<HTMLElement>('[data-water-summary]')) {
@@ -244,12 +255,12 @@ function syncPreferences(): void {
 function openSettings(invoker: HTMLElement, section: SettingsSection = 'general'): void {
   if (settingsModal.open || mode === 'leveling') return;
   settingsReturnFocus = invoker;
-  settingsOpenedAt = mode === 'running' ? performance.now() : null;
+  settingsOpenedAt ??= mode === 'running' ? performance.now() : null;
   must<HTMLElement>('#settingsPauseHint').textContent = mode === 'running'
     ? '측정을 잠시 멈췄습니다. 설정을 닫으면 이어집니다.' : '화면과 알림은 바로 적용됩니다.';
   must<HTMLButtonElement>('#btnDoneSettings').textContent = mode === 'running' ? '닫고 계속하기' : '완료';
   must<HTMLButtonElement>('#btnApplyFill').hidden = mode !== 'running';
-  must<HTMLElement>('#applyFillStatus').textContent = '';
+  applyFillStatus.textContent = '';
   if (mode === 'running') setState('설정 중 · 일시 정지');
   if (section === 'privacy') {
     const policyDetails = document.querySelector<HTMLDetailsElement>('#privacyPolicy');
@@ -261,6 +272,7 @@ function openSettings(invoker: HTMLElement, section: SettingsSection = 'general'
       ? (document.querySelector<HTMLElement>('#privacySummary') ?? must<HTMLElement>('#settingsTitle'))
       : must<HTMLElement>('#settingsTitle');
   settingsModal.show(heading);
+  syncAppState();
   if (section !== 'general') heading.scrollIntoView({ block: 'start' });
   else must<HTMLElement>('.settings-content').scrollTop = 0;
 }
@@ -282,6 +294,7 @@ settingsDialog.addEventListener('close', () => {
   }
   settingsOpenedAt = null;
   lastT = performance.now();
+  syncAppState();
   settingsReturnFocus?.focus();
   settingsReturnFocus = null;
 });
@@ -318,8 +331,12 @@ for (const [id, key] of [['cameraLock', 'cameraLocked'], ['showGauge', 'showGaug
     persistPreferences();
   });
 }
-must<HTMLButtonElement>('#btnTestSound').addEventListener('click', () => {
-  if (preferences.sound) { initAudio(); playSpill(); }
+must<HTMLButtonElement>('#btnTestSound').addEventListener('click', (e) => {
+  if (preferences.sound) {
+    initAudio();
+    playSpill();
+    pulseElement(e.currentTarget as HTMLElement, 'is-confirmed', 560);
+  }
 });
 elKeepFill.addEventListener('change', () => {
   preferences.keepFill = elKeepFill.checked;
@@ -328,12 +345,15 @@ elKeepFill.addEventListener('change', () => {
   syncPreferences();
   persistPreferences();
 });
-must<HTMLButtonElement>('#btnApplyFill').addEventListener('click', () => {
+must<HTMLButtonElement>('#btnApplyFill').addEventListener('click', (e) => {
   renderBudget.invalidate();
   cup.setKeepFill(preferences.keepFill);
   cup.setFill(fillRatio());
   elWater.textContent = `${Math.round(cup.fill * 100)}%`;
-  must<HTMLElement>('#applyFillStatus').textContent = `현재 물 높이를 ${preferences.fill}%로 바꿨습니다. 넘침 기록은 이어집니다.`;
+  applyFillStatus.textContent = `현재 물 높이를 ${preferences.fill}%로 바꿨습니다. 넘침 기록은 이어집니다.`;
+  pulseElement(e.currentTarget as HTMLElement, 'is-confirmed', 560);
+  pulseElement(applyFillStatus, 'is-status-flash', 650);
+  pulseElement(elWater, 'is-value-pop', 420);
 });
 must<HTMLButtonElement>('#btnResetPreferences').addEventListener('click', () => {
   preferences = resetPresentation(preferences);
@@ -342,6 +362,7 @@ must<HTMLButtonElement>('#btnResetPreferences').addEventListener('click', () => 
   renderer3d?.resetView();
   if (preferences.sound) initAudio();
   void selectRenderMode();
+  pulseElement(saveStatus, 'is-status-flash', 650);
 });
 
 function sceneSize(): { w: number; h: number } {
@@ -369,10 +390,22 @@ function showCard(name: keyof typeof cards | null, focusTarget?: HTMLElement): v
   if (measuring) hud.removeAttribute('aria-hidden');
   focusTarget?.focus();
   if (!measuring) hud.setAttribute('aria-hidden', 'true');
+  if (name) pulseElement(cards[name], 'is-entering', 340);
+  syncAppState();
+}
+
+function syncAppState(): void {
+  appEl.dataset.mode = mode;
+  appEl.dataset.state = settingsModal.open
+    ? 'paused'
+    : mode === 'running' && elState.textContent === '센서 응답 대기 중'
+      ? 'stalled'
+      : 'active';
 }
 
 function setState(text: string): void {
   elState.textContent = text;
+  syncAppState();
 }
 
 function fmtClock(ms: number): string {
@@ -522,6 +555,8 @@ function onSpill(): void {
   if (preferences.sound) playSpill();
   if (preferences.vibration) platform.vibrate([40, 60, 40]);
   flash = 1;
+  pulseElement(spillsStat, 'is-spill-hit', 460);
+  pulseElement(hudChip, 'is-spill-alert', 480);
 }
 
 // --- 프레임 ---
@@ -751,9 +786,19 @@ elFill.addEventListener('input', () => {
   persistPreferences();
 });
 
+const startFillScrub = (): void => elFillLabel.classList.add('is-scrubbing');
+const endFillScrub = (): void => elFillLabel.classList.remove('is-scrubbing');
+elFill.addEventListener('pointerdown', startFillScrub);
+elFill.addEventListener('touchstart', startFillScrub, { passive: true });
+elFill.addEventListener('pointerup', endFillScrub);
+elFill.addEventListener('pointercancel', endFillScrub);
+elFill.addEventListener('touchend', endFillScrub);
+elFill.addEventListener('blur', endFillScrub);
+
 window.addEventListener('resize', resize);
 
 resize();
+initUiFeedback();
 platform.initUi({
   openSettings,
   closeSettings() {

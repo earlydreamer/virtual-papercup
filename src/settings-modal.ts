@@ -1,19 +1,79 @@
+import { prefersReducedMotion } from './ui-feedback.ts';
+
 interface SettingsModal {
   readonly open: boolean;
   show(heading: HTMLElement): void;
   close(): void;
 }
 
-export function settingsModalFor(dialog: HTMLDialogElement, app: HTMLElement): SettingsModal {
+export interface SettingsModalOptions {
+  readonly reducedMotion?: () => boolean;
+  readonly closeFallbackMs?: number;
+}
+
+export function settingsModalFor(
+  dialog: HTMLDialogElement,
+  app: HTMLElement,
+  options: SettingsModalOptions = {},
+): SettingsModal {
+  const isReduced = options.reducedMotion ?? prefersReducedMotion;
+  const closeFallbackMs = options.closeFallbackMs ?? 240;
+
   if (typeof dialog.showModal === 'function') {
-    return {
-      get open() { return dialog.open; },
+    let closing = false;
+    let closeTimer: ReturnType<typeof setTimeout> | null = null;
+    let endHandler: ((event: Event) => void) | null = null;
+
+    const clearClosing = (): void => {
+      if (closeTimer !== null) {
+        clearTimeout(closeTimer);
+        closeTimer = null;
+      }
+      if (endHandler) {
+        dialog.removeEventListener('animationend', endHandler);
+        endHandler = null;
+      }
+      closing = false;
+      dialog.classList.remove('is-closing');
+    };
+
+    const finishClose = (): void => {
+      clearClosing();
+      if (dialog.open) dialog.close();
+    };
+
+    const modal: SettingsModal = {
+      get open() { return dialog.open && !closing; },
       show(heading) {
-        dialog.showModal();
+        if (closing) {
+          clearClosing();
+          heading.focus();
+          return;
+        }
+        if (!dialog.open) dialog.showModal();
         heading.focus();
       },
-      close() { dialog.close(); },
+      close() {
+        if (!dialog.open || closing) return;
+        if (isReduced()) {
+          dialog.close();
+          return;
+        }
+        closing = true;
+        dialog.classList.add('is-closing');
+        endHandler = (event: Event) => {
+          if (event.target === dialog) finishClose();
+        };
+        dialog.addEventListener('animationend', endHandler);
+        closeTimer = setTimeout(finishClose, closeFallbackMs);
+      },
     };
+
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      modal.close();
+    });
+    return modal;
   }
 
   const title = dialog.querySelector<HTMLElement>('#settingsTitle');
@@ -25,20 +85,60 @@ export function settingsModalFor(dialog: HTMLDialogElement, app: HTMLElement): S
   dialog.setAttribute('aria-modal', 'true');
   document.body.append(backdrop, dialog);
 
+  let closing = false;
+  let closeTimer: ReturnType<typeof setTimeout> | null = null;
+  let endHandler: ((event: Event) => void) | null = null;
+
+  const clearClosing = (): void => {
+    if (closeTimer !== null) {
+      clearTimeout(closeTimer);
+      closeTimer = null;
+    }
+    if (endHandler) {
+      dialog.removeEventListener('animationend', endHandler);
+      endHandler = null;
+    }
+    closing = false;
+    dialog.classList.remove('is-closing');
+    backdrop.classList.remove('is-closing');
+  };
+
+  const finalizeClose = (): void => {
+    clearClosing();
+    if (!dialog.hasAttribute('open')) return;
+    dialog.removeAttribute('open');
+    backdrop.hidden = true;
+    app.removeAttribute('aria-hidden');
+    dialog.dispatchEvent(new Event('close'));
+  };
+
   const modal: SettingsModal = {
-    get open() { return dialog.hasAttribute('open'); },
+    get open() { return dialog.hasAttribute('open') && !closing; },
     show(heading) {
+      if (closing) {
+        clearClosing();
+        heading.focus();
+        return;
+      }
       dialog.setAttribute('open', '');
       backdrop.hidden = false;
       heading.focus();
       app.setAttribute('aria-hidden', 'true');
     },
     close() {
-      if (!modal.open) return;
-      dialog.removeAttribute('open');
-      backdrop.hidden = true;
-      app.removeAttribute('aria-hidden');
-      dialog.dispatchEvent(new Event('close'));
+      if (!dialog.hasAttribute('open') || closing) return;
+      if (isReduced()) {
+        finalizeClose();
+        return;
+      }
+      closing = true;
+      dialog.classList.add('is-closing');
+      backdrop.classList.add('is-closing');
+      endHandler = (event: Event) => {
+        if (event.target === dialog) finalizeClose();
+      };
+      dialog.addEventListener('animationend', endHandler);
+      closeTimer = setTimeout(finalizeClose, closeFallbackMs);
     },
   };
 
