@@ -30,6 +30,8 @@ test('공개 문서·기본 예시와 저장소 자체 검사가 통과한다', 
   const { root, put } = fixture(t);
   put('README.md', '공개 문서 https://example.com 및 .env.local 안내');
   assert.deepEqual(scanRepository(root), []);
+  assert.deepEqual(pathIssues('LICENSE'), []);
+  assert.deepEqual(pathIssues('THIRD_PARTY_NOTICES.md'), []);
   assert.deepEqual(contentIssues('.env.example', bytes('PCUP_HOST=localhost\nPCUP_PLAIN=0\nPCUP_ALLOWED_HOSTS=\n')), []);
 });
 

@@ -22,6 +22,7 @@
 | `src/preferences.ts` | 설정값 검증·저장·기본값 복원과 선명도 상한 |
 | `src/render-budget.ts` | 물리 갱신과 분리한 표시 주기와 정지 화면의 다시 그리기 |
 | `src/settings-modal.ts` | `<dialog>` 미지원 환경을 위한 설정 패널 표시와 포커스 관리 |
+| `src/platform.ts` | 센서·진동·화면 유지·진단·UI 확장을 분리하는 플랫폼 어댑터 기본 구현 |
 | `src/main.ts` | 화면 상태·입력·프레임 진행·세션 결과 |
 
 `src/core/`는 브라우저 API를 사용하지 않으며 시간을 인자로 받습니다. 물리와 자세 계산은 Node.js 테스트로 확인합니다. 기존 테스트는 `core.test.ts`, `spill-loss.test.ts`, `overturn.test.ts`에 있으며 저장소 방어 규칙은 `repo-policy.test.mjs`에서 검증합니다.

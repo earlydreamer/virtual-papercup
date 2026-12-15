@@ -5,12 +5,9 @@ import type { MotionSample, Tilt } from './core/types.ts';
 import { rotateTiltByYaw, sensorTiltToScene } from './scene-coordinates.ts';
 import { drawGauge, drawLevelDial, drawScene } from './render.ts';
 import type { CupRenderer3D } from './render-3d.ts';
-import {
-  isMotionSupported,
-  requestMotionPermission,
-  subscribeMotion,
-} from './sensor.ts';
-import { initAudio, playSpill, playStart, supportsVibration, vibrate } from './audio.ts';
+import { initAudio, playSpill, playStart } from './audio.ts';
+import { platform } from './platform.ts';
+import type { SettingsSection } from './platform.ts';
 import { settingsModalFor } from './settings-modal.ts';
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, resetPresentation } from './preferences.ts';
 import type { FrameLimit, Preferences, Quality, RenderMode } from './preferences.ts';
@@ -159,8 +156,9 @@ async function selectRenderMode(): Promise<void> {
       cameraOptions.hidden = qualityOptions.hidden = false;
       graphicsNotice.hidden = true;
       renderStatus.textContent = '컵 안의 수면과 흘러내리는 물을 입체로 봅니다.';
-    } catch {
+    } catch (error) {
       if (request !== renderRequest) return;
+      platform.recordDiagnostic('graphics.init', error);
       fallbackTo2d('이 환경에서는 3D 화면을 열 수 없어 2D로 표시합니다.');
     }
   } else {
@@ -194,6 +192,7 @@ function fallbackTo2d(message: string): void {
 
 canvas3d.addEventListener('webglcontextlost', (event) => {
   event.preventDefault();
+  platform.recordDiagnostic('graphics.context');
   fallbackTo2d('3D 그래픽 연결이 끊겨 2D로 전환했습니다. 다시 3D를 선택할 수 있습니다.');
 });
 renderMode.addEventListener('change', () => {
@@ -207,7 +206,8 @@ must<HTMLButtonElement>('#btnResetView').addEventListener('click', () => {
 function persistPreferences(): void {
   let saved = false;
   try { saved = savePreferences(localStorage, preferences); } catch { /* 저장소 접근 자체가 막힐 수 있습니다. */ }
-  saveStatus.textContent = saved ? '이 브라우저에 자동 저장됩니다.' : '설정을 저장할 수 없어 이 화면에서만 적용됩니다.';
+  if (!saved) platform.recordDiagnostic('storage.preferences');
+  saveStatus.textContent = saved ? `${platform.storageTargetLabel}에 자동 저장됩니다.` : '설정을 저장할 수 없어 이 화면에서만 적용됩니다.';
 }
 
 function applyRenderPreferences(): void {
@@ -228,7 +228,7 @@ function syncPreferences(): void {
   must<HTMLInputElement>('#sound').checked = preferences.sound;
   must<HTMLButtonElement>('#btnTestSound').disabled = !preferences.sound;
   const vibrationInput = must<HTMLInputElement>('#vibration');
-  const vibrationAvailable = supportsVibration();
+  const vibrationAvailable = platform.supportsVibration();
   vibrationInput.checked = preferences.vibration && vibrationAvailable;
   vibrationInput.disabled = !vibrationAvailable;
   must<HTMLElement>('#vibrationHint').textContent = vibrationAvailable
@@ -241,7 +241,7 @@ function syncPreferences(): void {
   }
 }
 
-function openSettings(invoker: HTMLElement, section: 'general' | 'water' = 'general'): void {
+function openSettings(invoker: HTMLElement, section: SettingsSection = 'general'): void {
   if (settingsModal.open || mode === 'leveling') return;
   settingsReturnFocus = invoker;
   settingsOpenedAt = mode === 'running' ? performance.now() : null;
@@ -251,7 +251,15 @@ function openSettings(invoker: HTMLElement, section: 'general' | 'water' = 'gene
   must<HTMLButtonElement>('#btnApplyFill').hidden = mode !== 'running';
   must<HTMLElement>('#applyFillStatus').textContent = '';
   if (mode === 'running') setState('설정 중 · 일시 정지');
-  const heading = must<HTMLElement>(section === 'water' ? '#waterTitle' : '#settingsTitle');
+  if (section === 'privacy') {
+    const policyDetails = document.querySelector<HTMLDetailsElement>('#privacyPolicy');
+    if (policyDetails) policyDetails.open = true;
+  }
+  const heading = section === 'water'
+    ? must<HTMLElement>('#waterTitle')
+    : section === 'privacy'
+      ? (document.querySelector<HTMLElement>('#privacySummary') ?? must<HTMLElement>('#settingsTitle'))
+      : must<HTMLElement>('#settingsTitle');
   settingsModal.show(heading);
   if (section !== 'general') heading.scrollIntoView({ block: 'start' });
   else must<HTMLElement>('.settings-content').scrollTop = 0;
@@ -304,7 +312,7 @@ for (const [id, key] of [['cameraLock', 'cameraLocked'], ['showGauge', 'showGaug
   must<HTMLInputElement>(`#${id}`).addEventListener('change', e => {
     preferences[key] = (e.currentTarget as HTMLInputElement).checked;
     if (key === 'sound' && preferences.sound) initAudio();
-    if (key === 'vibration' && !preferences.vibration) vibrate(0);
+    if (key === 'vibration' && !preferences.vibration) platform.vibrate(0);
     applyRenderPreferences();
     syncPreferences();
     persistPreferences();
@@ -425,11 +433,17 @@ function failLeveling(message: string): void {
 }
 
 function finishLeveling(): void {
+  if (platform.requiresRealMotion && levelSamples.length < 5) {
+    platform.recordDiagnostic('sensor.samples');
+    failLeveling('움직임 센서가 응답하지 않습니다. 다시 시작해 주세요.');
+    return;
+  }
   let cal: Calibration;
   if (levelSamples.length >= 5) {
     try {
       cal = calibrate(levelSamples);
-    } catch {
+    } catch (error) {
+      platform.recordDiagnostic('calibration.invalid', error);
       failLeveling('기준을 잡지 못했습니다. 기기를 움직이지 말고 다시 시작해 주세요.');
       return;
     }
@@ -455,14 +469,16 @@ function beginRunning(cal: Calibration): void {
   elClock.textContent = '0:00';
   setState('주행 중');
   showCard(null, elState);
+  platform.setMeasuring(true);
   if (preferences.sound) { initAudio(); playStart(); }
 }
 
 function stopRunning(reason: string = '종료'): void {
   if (mode !== 'running') return;
-  runElapsed = performance.now() - runStart;
+  if (!platform.tracksSensorStall) runElapsed = performance.now() - runStart;
   mode = 'stopped';
   calibration = null;
+  platform.setMeasuring(false);
   setState(reason);
   must<HTMLElement>('#resSpills').textContent = String(cup.spills);
   must<HTMLElement>('#resTime').textContent = fmtClock(runElapsed);
@@ -501,19 +517,26 @@ function tiltFromSensor(): Tilt {
 
 function onSpill(): void {
   if (preferences.sound) playSpill();
-  if (preferences.vibration) vibrate([40, 60, 40]);
+  if (preferences.vibration) platform.vibrate([40, 60, 40]);
   flash = 1;
 }
 
 // --- 프레임 ---
 
 function frame(t: number): void {
-  const paused = document.hidden || settingsModal.open || mode === 'idle' || mode === 'stopped';
+  const waitingForMotion = platform.tracksSensorStall && mode === 'running' &&
+    (!lastSample || t - lastSample.t > 350);
+  const paused = document.hidden || settingsModal.open || waitingForMotion || mode === 'idle' || mode === 'stopped';
   const frameGap = lastT === 0 ? 16.7 : Math.max(0, t - lastT);
   const dt = paused ? 0 : Math.min(frameGap, 50);
   animationTime += dt;
   renderElapsed += dt;
   lastT = t;
+
+  if (platform.tracksSensorStall && mode === 'running') {
+    const status = waitingForMotion ? '센서 응답 대기 중' : '주행 중';
+    if (elState.textContent !== status) setState(status);
+  }
 
   if (!paused) {
     if (mode === 'leveling') {
@@ -535,7 +558,7 @@ function frame(t: number): void {
       if (elapsed >= LEVEL_MS) finishLeveling();
     } else if (mode === 'running') {
       smoothed = lp.push(tiltFromSensor());
-      runElapsed = t - runStart;
+      runElapsed = platform.tracksSensorStall ? runElapsed + frameGap : t - runStart;
       const clock = fmtClock(runElapsed);
       if (elClock.textContent !== clock) elClock.textContent = clock;
       // 뒤집힘은 기울기 수치가 0 으로 나오므로 각도 표시를 따로 둔다.
@@ -595,7 +618,8 @@ function frame(t: number): void {
   if (activeRenderMode === '3d' && renderer3d) {
     try {
       renderer3d.render(cup, renderElapsed, animationTime, sceneTilt);
-    } catch {
+    } catch (error) {
+      platform.recordDiagnostic('graphics.render', error);
       fallbackTo2d('3D 화면을 표시하지 못해 2D로 전환했습니다.');
     }
   }
@@ -654,8 +678,8 @@ window.addEventListener('keydown', (e) => {
 });
 
 // 센서는 시작 전부터 구독해야 기준 설정에서 샘플을 모을 수 있다.
-if (isMotionSupported()) {
-  subscribeMotion((acc, t) => {
+if (platform.isMotionSupported()) {
+  platform.subscribeMotion((acc, t) => {
     lastSample = { acc, t };
     if (mode === 'leveling' && levelSamples.length < 400) {
       levelSamples.push({ acc, t });
@@ -667,7 +691,10 @@ document.addEventListener('visibilitychange', () => {
   lastT = 0;
   renderElapsed = 0;
   renderBudget.invalidate();
-  if (document.hidden) lp.reset();
+  if (document.hidden) {
+    if (platform.tracksSensorStall) lastSample = null;
+    lp.reset();
+  }
   if (mode === 'leveling') {
     levelSamples = [];
     levelStart = performance.now();
@@ -680,17 +707,22 @@ function withMotion(buttonId: string, action: () => void): void {
   const button = must<HTMLButtonElement>(`#${buttonId}`);
   if (motionActionPending) return;
   if (preferences.sound) initAudio();
-  if (!isMotionSupported() || sensorReady) {
+  if (!platform.isMotionSupported() || (!platform.requiresRealMotion && sensorReady)) {
     action();
     return;
   }
 
   motionActionPending = true;
-  void requestMotionPermission().then((ready) => {
+  void platform.requestMotionPermission().then((ready) => {
     sensorReady = ready;
     if (document.hidden || settingsModal.open || !button.getClientRects().length) return;
     const status = button.closest('.card')?.querySelector<HTMLElement>('[data-motion-status]') ?? elNotice;
-    status.textContent = ready ? '' : '센서 권한이 없어 마우스·방향키 체험 모드로 진행합니다';
+    if (platform.requiresRealMotion) {
+      status.textContent = ready ? '' : '움직임 센서를 사용할 수 없습니다. 다시 시도해 주세요.';
+      if (!ready) return;
+    } else {
+      status.textContent = ready ? '' : '센서 권한이 없어 마우스·방향키 체험 모드로 진행합니다';
+    }
     action();
   }).finally(() => { motionActionPending = false; });
 }
@@ -719,8 +751,20 @@ elFill.addEventListener('input', () => {
 window.addEventListener('resize', resize);
 
 resize();
+platform.initUi({
+  openSettings,
+  closeSettings() {
+    if (!settingsModal.open) return false;
+    settingsModal.close();
+    return true;
+  },
+  isSettingsOpen: () => settingsModal.open,
+});
 syncPreferences();
 must<HTMLElement>('#appVersion').textContent = `v${__APP_VERSION__}`;
+void platform.getVersionLabel(__APP_VERSION__).then((label) => {
+  must<HTMLElement>('#appVersion').textContent = label;
+}).catch(() => {});
 void selectRenderMode();
 elFillLabel.textContent = `${Math.round(Number(elFill.value))}%`;
 setState('대기');
